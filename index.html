@@ -58,6 +58,17 @@ h2{font-size:20px;letter-spacing:-.3px}
 .row{width:100%;min-height:54px;padding:9px 18px;display:flex;align-items:center;gap:12px;text-align:left;color:var(--ink);position:relative}
 .row+.row,.row+.wrap,.wrap+.row,.wrap+.wrap{border-top:1px solid var(--line)}
 button.row:active{background:#2B2724}
+.swr{position:relative;overflow:hidden;touch-action:pan-y pinch-zoom}
+.swr+.swr{border-top:1px solid var(--line)}
+.swr>.row{background:var(--card);touch-action:pan-y pinch-zoom}
+.swr>button.row:active{background:#2B2724}
+.swr.sh1>.row{will-change:transform}
+.swa{position:absolute;top:0;bottom:0;right:0;display:flex;visibility:hidden}
+.swr.sh1>.swa{visibility:visible}
+.swa button{flex:1;font-size:15px;font-weight:600;color:#151515}
+.swa .ex{background:var(--ye)}
+.swa .mo{background:var(--or)}
+.swa .su{background:#C9301C;color:#fff}
 .gr{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}
 .gr b{font-weight:600;overflow-wrap:anywhere}
 .gr small{font-size:14px;color:var(--mute);line-height:1.35;overflow-wrap:anywhere}
@@ -172,6 +183,10 @@ button.row:active{background:#2B2724}
 @keyframes sp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}.spin{animation-duration:3s!important}}
 @media (max-width:365px){.mult{padding:14px}.mult input{width:64px}.mult div{padding:0 12px}.ing{grid-template-columns:minmax(0,1fr) 68px 26px 56px;gap:6px;font-size:15px}.ing input{width:68px;padding:0 8px}.ied{grid-template-columns:minmax(0,1fr) 54px 64px 28px}.ied input,.ied select{padding:0 7px}.app{font-size:11.5px}.app>span{width:60px;height:60px}}
+.ged{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;margin-bottom:8px}
+.ged input,.ged select{min-height:50px;width:100%;min-width:0;border:1px solid #6A5B52;border-radius:16px;background:var(--field);padding:0 12px;-webkit-appearance:none;appearance:none}
+.bar{height:8px;border-radius:8px;background:var(--field);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:8px;background:var(--or)}
 </style>
 <script src="jspdf.umd.min.js" defer></script>
 </head>
@@ -185,7 +200,7 @@ button.row:active{background:#2B2724}
 <script>
 "use strict";
 /* ===================== OUTILS DE BASE ===================== */
-const VERSION='1.4';
+const VERSION='1.7';
 const $=i=>document.getElementById(i);
 function h(tag,a,...kids){
   const e=document.createElement(tag);
@@ -271,6 +286,7 @@ const DB={
     await this.tx(s=>list.forEach(([c,d])=>s.put({k:u+'/'+c+'/'+d.id,u,c,d})));
     this.rev++;list.forEach(([c,d])=>this.mem[c].set(d.id,d));return list.map(x=>x[1]);
   },
+  async delMany(c,ids){const u=this.uid;await this.tx(s=>ids.forEach(i=>s.delete(u+'/'+c+'/'+i)));this.rev++;ids.forEach(i=>this.mem[c].delete(i))},
   async del(c,id){const u=this.uid;await this.tx(s=>s.delete(u+'/'+c+'/'+id));this.rev++;this.mem[c].delete(id)}
 };
 const DEF={id:'main',hours:35,rate:0,sup:25,pause:0,key:'',backup:0};
@@ -398,7 +414,7 @@ if(window.visualViewport){const f=()=>{const v=visualViewport,k=Math.max(0,inner
 /* glisser vers la droite pour revenir en arrière, comme sur iOS */
 (()=>{
   let on=false,mode='',x0=0,y0=0,dx=0,t0=0,el=null,un=null,W=1,last=0,anim=false;
-  const free=t=>!(t.closest&&(t.closest('.chips,#tools,#pill')||(t===document.activeElement&&t.closest('input,textarea'))));
+  const free=t=>!(t.closest&&(t.closest('.chips,#tools,#pill,.swr.op')||(t===document.activeElement&&t.closest('input,textarea'))));
   const T=(n,v)=>{n.style.transform='translate3d('+v+'px,0,0)'};
   document.addEventListener('touchstart',e=>{
     if(anim){on=false;return}
@@ -437,6 +453,30 @@ if(window.visualViewport){const f=()=>{const v=visualViewport,k=Math.max(0,inner
   document.addEventListener('touchend',e=>end(e,false));document.addEventListener('touchcancel',e=>end(e,true));
   document.addEventListener('click',e=>{if(e.isTrusted&&last&&e.timeStamp-last<350){e.stopPropagation();e.preventDefault()}},true);
 })();
+/* lignes à glisser vers la gauche, comme dans Mail : swipeRow(ligne, [[texte, classe, action], …]) */
+let opRow=null,eat=false;
+document.addEventListener('pointerdown',e=>{eat=false;if(opRow&&!opRow.isConnected)opRow=null;if(opRow&&!opRow.contains(e.target)){opRow.shut();eat=true}},true);
+document.addEventListener('click',e=>{if(eat&&e.isTrusted){eat=false;e.stopPropagation();e.preventDefault()}},true);
+function swipeRow(row,acts){
+  const A=acts.length*88,w=h('div',{class:'swr'}),box=h('div',{class:'swa',style:'width:'+A+'px'},acts.map(([t,c,fn])=>h('button',{class:c,onclick:()=>{w.shut(true);fn()}},t)));
+  let on=false,mode='',x0=0,y0=0,b=0,x=0,lx=0,lt=0,v=0,stop=false,tm=0;
+  const at=(n,ms)=>{x=n;row.style.transition=ms?'transform '+ms+'ms cubic-bezier(.22,.8,.3,1)':'none';row.style.transform=n?'translate3d('+n+'px,0,0)':''};
+  w.shut=now=>{if(opRow===w)opRow=null;w.classList.remove('op');at(0,now?0:220);clearTimeout(tm);if(now)w.classList.remove('sh1');else tm=setTimeout(()=>w.classList.remove('sh1'),230)};
+  w.show=()=>{if(opRow&&opRow!==w)opRow.shut();clearTimeout(tm);opRow=w;w.classList.add('op','sh1');at(-A,240)};
+  row.addEventListener('pointerdown',e=>{if(e.button)return;on=true;mode='';stop=false;x0=lx=e.clientX;y0=e.clientY;lt=e.timeStamp;v=0;b=w.classList.contains('op')?-A:0});
+  row.addEventListener('pointermove',e=>{
+    if(!on)return;const dx=e.clientX-x0,dy=e.clientY-y0;
+    if(!mode){if(Math.hypot(dx,dy)<9)return;if(Math.abs(dx)<=Math.abs(dy)*1.2||(!b&&dx>0)){on=false;return}mode='h';x0=e.clientX;stop=true;clearTimeout(tm);w.classList.add('sh1');try{row.setPointerCapture(e.pointerId)}catch(z){}return}
+    if(e.timeStamp>lt)v=(e.clientX-lx)/(e.timeStamp-lt);lx=e.clientX;lt=e.timeStamp;
+    let n=b+e.clientX-x0;if(n<-A)n=-A+(n+A)*.25;at(Math.min(0,n),0)});
+  const end=()=>{if(!on)return;on=false;if(mode==='h')(v<-.35||(v<.35&&x<-A/2))?w.show():w.shut()};
+  row.addEventListener('pointerup',end);row.addEventListener('pointercancel',end);
+  row.addEventListener('contextmenu',e=>{e.preventDefault();w.show()});
+  row.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){w.show();box.firstChild.focus()}});
+  box.addEventListener('keydown',e=>{if(e.key==='Escape'||e.key==='ArrowRight'){w.shut();row.focus()}});
+  w.addEventListener('click',e=>{if(!row.contains(e.target))return;if(stop||w.classList.contains('op')){if(!stop)w.shut();stop=false;e.stopPropagation();e.preventDefault()}},true);
+  w.append(box,row);return w;
+}
 /* évite les doubles appuis pendant un enregistrement */
 async function busy(btn,fn){if(btn.disabled)return;btn.disabled=true;try{await fn()}finally{btn.disabled=false}}
 
@@ -630,13 +670,37 @@ SCR.recipes=p=>{
   const box=h('div',{style:'display:flex;flex-direction:column;gap:14px'}),chips=h('div',{class:'chips'});
   const fill=()=>{
     const q=slug(p.q),L=DB.all('recipes').filter(r=>(!p.c||r.cat===p.c)&&(!q||slug(r.name+' '+r.cat+' '+r.ings.map(i=>i.name).join(' ')).includes(q))).sort((a,b)=>slug(a.name).localeCompare(slug(b.name)));
-    box.replaceChildren(L.length?h('div',{class:'card'},L.map(r=>h('button',{class:'row',style:'min-height:72px;padding-left:12px',onclick:()=>go('recipe',{id:r.id})},tile(r),h('span',{class:'gr'},h('b',{},r.name),h('small',{},r.cat||'Sans catégorie')),chev()))):empty(DB.mem.recipes.size?'Aucune recette ne correspond.':'Aucune recette pour l’instant. Touche + pour créer la première.'));
+    box.replaceChildren(L.length?h('div',{class:'card'},L.map(r=>swipeRow(h('button',{class:'row',style:'min-height:72px;padding-left:12px',onclick:()=>go('recipe',{id:r.id})},tile(r),h('span',{class:'gr'},h('b',{},r.name),h('small',{},r.cat||'Sans catégorie')),chev()),[['Exporter','ex',()=>recPdf(r,1)],['Modifier','mo',()=>go('recForm',{id:r.id})]]))):empty(DB.mem.recipes.size?'Aucune recette ne correspond.':'Aucune recette pour l’instant. Touche + pour créer la première.'));
     const used=allCats().filter(c=>DB.all('recipes').some(r=>r.cat===c));
     chips.replaceChildren(...(used.length?['',...used]:[]).map(c=>h('button',{class:'chip'+((p.c||'')===c?' on':''),onclick:()=>{p.c=c;const x=chips.scrollLeft;fill();chips.scrollLeft=x}},c||'Toutes')));
   };fill();
   return [backBtn(),head('Recettes',null,h('button',{class:'ico','aria-label':'Nouvelle recette',onclick:()=>go('recForm',{})},ic(I.plus,26,2.6))),
+    DB.mem.recipes.size?h('p',{class:'note'},'Glisse une recette vers la gauche pour l’exporter ou la modifier.'):null,
     h('input',{class:'search',type:'search',placeholder:'Rechercher une recette ou un ingrédient','aria-label':'Rechercher',value:p.q||'',oninput:e=>{p.q=e.target.value;fill()}}),chips,box];
 };
+/* ce que donne la recette : { q, u }. Un ancien prix sans rendement valait pour toute la recette */
+const YU=['part','pièce','kg','L','pot','boule','recette'];
+const yieldOf=r=>r.yq>0&&YU.includes(r.yu)?{q:r.yq,u:r.yu}:r.price?{q:1,u:'recette'}:null;
+const yTxt=(q,u)=>fr(q,q<10?2:1)+' '+(q>=2&&u!=='L'&&u!=='kg'?u+'s':u);
+const eur3=v=>Math.abs(v)<.1&&v?fr(v,3)+'\u00a0€':eur(v);
+/* coût au kilo : poids obtenu s'il est indiqué, sinon poids des ingrédients (1 L = 1 kg, 1 œuf = 50 g) */
+function perKg(r,c){
+  if(c.miss.length||!(c.v>0))return null;const Y=yieldOf(r);if(Y&&(Y.u==='kg'||Y.u==='L'))return {v:c.v/Y.q,u:Y.u,real:true};
+  let g=0;for(const i of r.ings){if(i.qty==null||i.unit==='PM')continue;const f=UN[i.unit];if(f[0]==='m'||f[0]==='v')g+=i.qty*f[1];else if(i.unit==='pièce'&&nk(i.name)==='oeuf')g+=i.qty*50;else return null}
+  return g>0?{v:c.v/g*1000,u:'kg'}:null;
+}
+/* part de chaque ingrédient dans le coût, du plus cher au moins cher */
+function shares(r,c){
+  if(c.miss.length||!(c.v>0))return [];const m=new Map();
+  for(const i of r.ings){if(i.qty==null||i.unit==='PM')continue;const k=nk(i.name),x=m.get(k)||{n:i.name,v:0};x.v+=costOf(i.name,i.qty,i.unit).v;m.set(k,x)}
+  return [...m.values()].sort((a,b)=>b.v-a.v);
+}
+function statCard(r){
+  const c=recCost(r),K=perKg(r,c),S=shares(r,c);if(!S.length)return null;const T=S.slice(0,4),rest=S.slice(4).reduce((a,x)=>a+x.v,0);if(rest>0)T.push({n:'Le reste',v:rest,o:true});
+  const pc=x=>{const p=x.v/c.v*100;return p<1?'< 1 %':fr(p,0)+' %'};
+  return [sec('Statistiques'),h('div',{class:'card pad'},K?[h('div',{class:'between'},K.real?'Coût pour 1 '+K.u:'Coût au kilo (environ)',h('b',{style:'font-size:20px'},eur(K.v))),K.real?null:h('div',{style:'font-size:14px;color:var(--mute);margin-top:4px'},'D’après le poids des ingrédients, avant cuisson.'),h('div',{style:'border-top:1px solid var(--line);margin:14px 0 12px'})]:null,
+    h('div',{style:'font-weight:600'},'Ce qui coûte le plus'),T.map(x=>h('div',{style:'margin-top:11px'},h('div',{class:'between',style:'font-size:15px'},h('span',{style:'overflow-wrap:anywhere'},x.n),h('span',{style:'color:var(--soft);font-weight:600;white-space:nowrap'},pc(x))),h('div',{class:'bar'},h('i',{style:'width:'+Math.max(1.5,x.v/c.v*100)+'%;'+(x.o?'background:#8A776B':'')})))))];
+}
 function recCost(r,k=1){let v=0,miss=[];for(const i of r.ings){if(i.qty==null||i.unit==='PM')continue;const c=costOf(i.name,i.qty*k,i.unit);if(c.e)miss.push(i.name);else v+=c.v}return {v,miss}}
 SCR.recipe=p=>{
   const r=DB.get('recipes',p.id);if(!r)return [backBtn(),empty('Cette recette n’existe plus.')];
@@ -659,42 +723,52 @@ SCR.recipe=p=>{
     k=p.mk=v;if(coef!==from)coef.value=fr(k,3);
     for(const x of rows)if(x.calc){if(x.inp!==from)x.inp.value=fr(x.i.qty*k,x.i.unit==='g'||x.i.unit==='ml'?1:3);const c=costOf(x.i.name,x.i.qty*k,x.i.unit);x.pr.textContent=c.e?'–':eur(c.v)}
     const mod=Math.abs(k-1)>1e-9;orig.style.visibility=mod?'':'hidden';hint.textContent=mod?'Quantités × '+fr(k,3):'Change un poids, les autres suivent.';
-    const c=recCost(r,k),pv=r.price?r.price*k:0,cell=(t,v,s)=>h('div',{},h('div',{style:'font-size:14px;color:var(--mute)'},t),h('b',{style:s||''},v));
-    cost.className='card pad';cost.replaceChildren(h('div',{class:'g3'},cell(c.miss.length?'Coût partiel':'Coût',eur(c.v)),cell('Vente HT',pv?eur(pv):'–'),c.miss.length||!pv?cell('Marge','–'):cell('Marge '+fr((pv-c.v)/pv*100,0)+' %',eur(pv-c.v),'color:'+(pv>c.v?'var(--ye)':'var(--re2)'))),
-      ...(c.miss.length?[h('div',{style:'font-size:14px;color:var(--re2);margin-top:10px'},'Sans prix utilisable : '+c.miss.join(', '))]:[]));
+    const c=recCost(r,k),miss=c.miss.length,Y=yieldOf(r),cell=(t,v,s)=>h('div',{},h('div',{style:'font-size:14px;color:var(--mute)'},t),h('b',{style:s||''},v)),no=t=>h('div',{style:'font-size:14px;color:var(--mute);margin-top:10px'},t);
+    const u1=Y&&!miss?c.v/k/Y.q:null,pv=Y&&r.price;
+    cost.className='card pad';cost.replaceChildren(
+      h('div',{class:'between'},h('span',{},miss?'Coût partiel des ingrédients':'Coût des ingrédients'),h('b',{style:'font-size:20px'},eur(c.v))),
+      ...(Y&&Y.u!=='recette'?[h('div',{class:'between',style:'margin-top:6px;color:var(--soft)'},'Donne',h('b',{style:'font-weight:600'},yTxt(Y.q*k,Y.u)))]:[]),
+      ...(Y&&(Y.u!=='recette'||pv)?[h('div',{style:'border-top:1px solid var(--line);margin:14px 0 12px'}),h('div',{style:'font-weight:600;margin-bottom:8px'},Y.u==='recette'?'Pour toute la recette':'Pour 1 '+Y.u),
+        h('div',{class:'g3'},cell('Coût',u1==null?'–':eur3(u1)),pv?cell('Vente HT',eur(pv)):null,pv?(u1==null?cell('Marge','–'):cell('Marge '+fr((pv-u1)/pv*100,0)+' %',eur3(pv-u1),'color:'+(pv>u1?'var(--ye)':'var(--re2)'))):null)]:[]),
+      ...(miss?[h('div',{style:'font-size:14px;color:var(--re2);margin-top:10px'},'Sans prix utilisable : '+c.miss.join(', '))]:[]),
+      ...(pv?[no('Vente moins ingrédients. Salaires, énergie et emballage non compris.')]:[]));
   }
   wire(coef,1,()=>fr(k,3));set(k);
   return [backBtn(),head(r.name,[r.cat||'Sans catégorie',r.alg.length?h('br'):null,r.alg.length?'Allergènes : '+r.alg.join(', ').toLowerCase():null]),
     safeImg(r.img)?h('img',{class:'hero',src:safeImg(r.img),alt:''}):null,
     rows.some(x=>x.calc)?h('label',{class:'mult'},'Multiplicateur',h('div',{},'×',coef)):null,
-    rows.length?[h('div',{class:'sec',style:'min-height:52px'},h('div',{},h('h2',{style:'margin-bottom:4px'},'Ingrédients'),hint),orig),h('div',{class:'card',style:'padding:6px 16px'},rows.map(x=>x.el)),cost]:null,
+    rows.length?[h('div',{class:'sec',style:'min-height:52px'},h('div',{},h('h2',{style:'margin-bottom:4px'},'Ingrédients'),hint),orig),h('div',{class:'card',style:'padding:6px 16px'},rows.map(x=>x.el)),cost,statCard(r)]:null,
     r.steps?[sec('Préparation'),h('div',{class:'card pad steps'},r.steps)]:null,
     h('button',{class:'btn alt',style:'margin-top:8px',onclick:e=>busy(e.currentTarget,()=>recPdf(r,k))},'Exporter en PDF'),
-    h('button',{class:'btn alt',onclick:()=>go('recForm',{id:r.id})},'Modifier la recette'),
-    h('button',{class:'btn del',onclick:async()=>{if(await ask('Supprimer cette recette ?',r.name+' sera supprimée définitivement.','Supprimer',true))try{await DB.del('recipes',r.id);back()}catch(e){fail('Suppression impossible',e)}}},'Supprimer la recette')];
+    h('p',{class:'note',style:'text-align:center'},'Pour la modifier, glisse-la vers la gauche dans la liste.')];
 };
 SCR.recForm=p=>{
   p.form=true;const r=p.id?DB.get('recipes',p.id):null,o=r||{name:'',cat:'',ings:[],steps:'',alg:[],price:null,img:''};
   const name=h('input',{type:'text',value:o.name,placeholder:'Ex. Tarte au citron'}),[cid,cdl]=dlist(allCats()),cat=h('input',{type:'text',list:cid,value:o.cat,placeholder:'Ex. Pâtisserie'}),
-    price=h('input',{type:'text',inputmode:'decimal',value:o.price?fr(o.price):'',placeholder:'Facultatif'}),steps=h('textarea',{value:o.steps,placeholder:'Une étape par ligne'}),[gid,gdl]=dlist(groups().map(g=>g.name)),box=h('div'),m=h('div',{class:'note err',role:'alert'});
+    price=h('input',{type:'text',inputmode:'decimal',value:o.price?fr(o.price):'',placeholder:'Ex. 2,50'}),y0=yieldOf(o),yq=h('input',{type:'text',inputmode:'decimal',value:y0?fr(y0.q,3):'',placeholder:'Ex. 10'}),yu=select(YU,y0?y0.u:'part'),plab=h('span'),steps=h('textarea',{value:o.steps,placeholder:'Une étape par ligne'}),[gid,gdl]=dlist(groups().map(g=>g.name)),box=h('div'),m=h('div',{class:'note err',role:'alert'});
   let img=o.img||'',alg=new Set(o.alg);
   const add=(i={})=>{const n=h('input',{type:'text',list:gid,value:i.name||'',placeholder:'Denrée','aria-label':'Denrée'}),q=h('input',{type:'text',inputmode:'decimal',value:i.qty!=null?fr(i.qty,3):'',placeholder:'Qté','aria-label':'Quantité'}),u=select(RU,i.unit||'g',{'aria-label':'Unité'}),e=h('div',{class:'ied'},n,q,u,h('button',{class:'x','aria-label':'Retirer cet ingrédient',onclick:()=>e.remove()},'✕'));e.get=()=>({name:n.value.trim(),raw:q.value.trim(),unit:u.value});box.append(e);return n};
   o.ings.forEach(add);if(!o.ings.length)add();
   const ph=h('div',{style:'display:flex;flex-direction:column;gap:8px'}),pf=()=>ph.replaceChildren(...[safeImg(img)?h('img',{class:'hero',src:img,alt:''}):null,h('button',{class:'btn alt',onclick:()=>pick('image/*',false,async f=>{try{img=await shrink(f[0],1000,.82);pf()}catch(e){toast(e.message)}})},img?'Changer la photo':'Ajouter une photo'),img?h('button',{class:'btn del',onclick:()=>{img='';pf()}},'Retirer la photo'):null].filter(Boolean));pf();
-  const snap=()=>JSON.stringify([name.value,cat.value,price.value,steps.value,img.length,img.slice(-40),[...alg].sort(),[...box.children].map(e=>e.get())]),s0=snap();p.dirty=()=>snap()!==s0;
+  const pl1=()=>{plab.textContent=yu.value==='recette'?'Prix de vente HT de toute la recette (€)':'Prix de vente HT pour 1 '+yu.value+' (€)'};pl1();yu.addEventListener('change',pl1);
+  const snap=()=>JSON.stringify([name.value,cat.value,price.value,yq.value,yu.value,steps.value,img.length,img.slice(-40),[...alg].sort(),[...box.children].map(e=>e.get())]),s0=snap();p.dirty=()=>snap()!==s0;
   const save=async()=>{
     m.textContent='';if(!name.value.trim())return void(m.textContent='Donne un nom à la recette.');
     const ings=[];for(const e of box.children){const i=e.get();if(!i.name){if(i.raw)return void(m.textContent='Il manque le nom d’un ingrédient.');continue}
       const q=i.raw===''?null:num(i.raw);if(i.unit!=='PM'&&q!==null&&!(q>0))return void(m.textContent='La quantité de « '+i.name+' » n’est pas un nombre.');
       if(i.unit!=='PM'&&q===null)return void(m.textContent='Il manque la quantité de « '+i.name+' ». Choisis PM pour « pour mémoire ».');ings.push({name:i.name,qty:i.unit==='PM'?null:q,unit:i.unit})}
     const pv=price.value.trim()?num(price.value):null;if(pv!==null&&!(pv>=0))return void(m.textContent='Le prix de vente n’est pas un nombre.');
-    try{const d=await DB.many([['recipes',{...(r||{created:Date.now()}),name:name.value.trim(),cat:cat.value.trim(),ings,steps:steps.value.trim(),alg:ALG.filter(a=>alg.has(a)),price:pv||null,img,th:r&&r.img===img?r.th||'':''}]]);thumbs();
+    const y=yq.value.trim()?num(yq.value):yu.value==='recette'&&pv?1:null;if(y!==null&&!(y>0))return void(m.textContent='« La recette donne » doit être un nombre supérieur à 0.');
+    if(pv&&!y)return void(m.textContent='Indique combien la recette donne pour calculer la marge.');
+    try{const d=await DB.many([['recipes',{...(r||{created:Date.now()}),name:name.value.trim(),cat:cat.value.trim(),ings,steps:steps.value.trim(),alg:ALG.filter(a=>alg.has(a)),price:pv||null,yq:y,yu:yu.value,img,th:r&&r.img===img?r.th||'':''}]]);thumbs();
       p.dirty=null;toast('Recette enregistrée');if(r)back();else swap('recipe',{id:d[0].id})}catch(e){m.textContent=e.message;log('err','Recette non enregistrée',e.message)}
   };
   return [backBtn('Annuler'),head(r?'Modifier la recette':'Nouvelle recette'),field('Nom',name),field('Catégorie',cat),cdl,
-    h('div',{class:'lab'},'Ingrédients'),gdl,box,h('button',{class:'btn alt',onclick:()=>add().focus()},'Ajouter un ingrédient'),field('Préparation',steps),field('Prix de vente HT de toute la recette (€)',price),
+    h('div',{class:'lab'},'Ingrédients'),gdl,box,h('button',{class:'btn alt',onclick:()=>add().focus()},'Ajouter un ingrédient'),field('Préparation',steps),
+    h('div',{class:'lab'},'Pour les statistiques (facultatif)'),h('div',{class:'g2'},field('La recette donne',yq),field('Unité',yu)),h('label',{class:'f'},plab,price),h('p',{class:'note'},'Indique ce que tu obtiens à la fin pour voir le coût par part, par pièce ou au kilo. Le prix de vente sert seulement à afficher la marge.'),
     h('div',{class:'lab'},'Allergènes'),h('div',{class:'chips wrap2'},ALG.map(a=>h('button',{class:'chip'+(alg.has(a)?' on':''),'aria-pressed':String(alg.has(a)),onclick:e=>{alg.has(a)?alg.delete(a):alg.add(a);const on=alg.has(a);e.currentTarget.classList.toggle('on',on);e.currentTarget.setAttribute('aria-pressed',on)}},a))),
-    h('div',{class:'lab'},'Photo'),ph,m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,save)},'Enregistrer')];
+    h('div',{class:'lab'},'Photo'),ph,m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,save)},'Enregistrer'),
+    r?h('button',{class:'btn del',onclick:async()=>{if(await ask('Supprimer cette recette ?',r.name+' sera supprimée définitivement.','Supprimer',true))try{await DB.del('recipes',r.id);p.dirty=null;back()}catch(e){fail('Suppression impossible',e)}}},'Supprimer la recette'):null];
 };
 
 /* ===================== MARCHANDISES ===================== */
@@ -702,10 +776,11 @@ SCR.goods=p=>{
   const box=h('div',{style:'display:flex;flex-direction:column;gap:14px'}),s=p.s||'name';
   const fill=()=>{const q=slug(p.q),L=groups().filter(g=>!q||slug(g.name+' '+g.offers.map(o=>o.supplier).join(' ')).includes(q));
     L.sort((a,b)=>s==='price'?a.last.price-b.last.price:s==='sup'?slug(a.last.supplier).localeCompare(slug(b.last.supplier))||slug(a.name).localeCompare(slug(b.name)):slug(a.name).localeCompare(slug(b.name)));
-    box.replaceChildren(L.length?h('div',{class:'card'},L.map(g=>h('button',{class:'row',onclick:()=>go('good',{k:g.k})},h('span',{class:'gr'},h('b',{},g.name),h('small',{},g.offers.length>1?pl(g.offers.length,'fournisseur'):g.last.supplier||'Sans fournisseur')),h('span',{class:'val'},eur(g.last.price)+' / '+g.last.unit),chev()))):empty(DB.mem.goods.size?'Aucune denrée ne correspond.':'Aucune denrée pour l’instant. Scanne un bon de livraison ou touche +.'))};fill();
+    box.replaceChildren(L.length?h('div',{class:'card'},L.map(g=>swipeRow(h('button',{class:'row',onclick:()=>go('good',{k:g.k})},h('span',{class:'gr'},h('b',{},g.name),h('small',{},g.offers.length>1?pl(g.offers.length,'fournisseur'):g.last.supplier||'Sans fournisseur')),h('span',{class:'val'},eur(g.last.price)+' / '+g.last.unit),chev()),[['Modifier','mo',()=>goodEdit(g.k)],['Supprimer','su',()=>goodDel(g.k)]]))):empty(DB.mem.goods.size?'Aucune denrée ne correspond.':'Aucune denrée pour l’instant. Scanne un bon de livraison ou touche +.'))};fill();
   return [backBtn(),head('Marchandises',null,h('button',{class:'ico','aria-label':'Ajouter une denrée',onclick:()=>goodForm(null,{},draw)},ic(I.plus,26,2.6))),
     h('button',{class:'btn',onclick:scanStart},ic(I.cam,24,2),'Scanner un bon'),
     cfg().key?h('button',{class:'btn del',style:'color:var(--ye);margin:-8px 0',onclick:scanFree},'Scan gratuit avec l’appli Claude'):null,
+    DB.mem.goods.size?h('p',{class:'note'},'Glisse une denrée vers la gauche pour la modifier ou la supprimer.'):null,
     h('input',{class:'search',type:'search',placeholder:'Rechercher une denrée','aria-label':'Rechercher',value:p.q||'',oninput:e=>{p.q=e.target.value;fill()}}),
     h('div',{class:'seg'},[['name','Nom'],['price','Prix'],['sup','Fournisseur']].map(([k,t])=>h('button',{class:s===k?'on':'',onclick:()=>{p.s=k;draw()}},t))),box];
 };
@@ -719,6 +794,29 @@ SCR.good=p=>{
       sec('Fournisseurs'),h('div',{class:'card'},L.map(o=>h('button',{class:'row',onclick:()=>goodForm(o,{},()=>DB.all('goods').some(x=>nk(x.name)===p.k)?draw():back())},h('span',{class:'gr'},h('b',{},o.supplier||'Sans fournisseur'),h('small',{},(o===g.last?'Dernier prix enregistré, ':'')+'le '+jm(new Date(o.at||Date.now())))),h('span',{class:'val'},eur(o.price)+' / '+o.unit),chev())))]}),
     h('button',{class:'btn alt',onclick:()=>goodForm(null,{name:g.name,unit:g.last.unit},draw)},'Ajouter un fournisseur')];
 };
+/* supprime la denrée chez tous ses fournisseurs, après confirmation */
+async function goodDel(k){
+  const g=groups().find(x=>x.k===k);if(!g)return;const n=g.offers.length,u=DB.all('recipes').filter(r=>r.ings.some(i=>nk(i.name)===k)).length;
+  if(!await ask('Supprimer '+g.name+' ?',(n>1?'La denrée et ses prix chez '+n+' fournisseurs seront supprimés':'La denrée et son prix seront supprimés')+' définitivement.'+(u?' Elle est utilisée dans '+pl(u,'recette')+', dont le coût sera incomplet.':''),'Supprimer',true))return;
+  try{await DB.delMany('goods',g.offers.map(o=>o.id));for(const o of g.offers)await settle('price:'+o.id);await fixInvs();toast(g.name+' supprimé');draw()}catch(e){fail('Suppression impossible',e,{s:'goods',p:{}})}
+}
+/* modifie d'un coup le nom et les prix de tous les fournisseurs */
+function goodEdit(k){
+  const g=groups().find(x=>x.k===k);if(!g)return;
+  const n=h('input',{type:'text',value:g.name}),m=h('div',{class:'note err',role:'alert'}),[b,bd]=dlist(DB.all('goods').map(x=>x.supplier));
+  const L=g.offers.map(o=>{const s=h('input',{type:'text',list:b,value:o.supplier,placeholder:'Fournisseur','aria-label':'Fournisseur'}),q=h('input',{type:'text',inputmode:'decimal',value:fr(o.price,4),'aria-label':'Prix HT en euros'}),u=select(GU,o.unit,{'aria-label':'Unité'});return {o,s,q,u,el:h('div',{class:'ged'},s,q,u)}});
+  const c=sheet('Modifier la denrée',field('Nom',n),h('div',{class:'lab',style:'padding:0'},'Fournisseurs et prix HT (€)'),h('div',{},L.map(x=>x.el)),bd,m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{
+    const nn=n.value.trim(),k2=nk(nn),seen=new Set(),out=[];if(!k2)return void(m.textContent='Indique le nom de la denrée.');
+    for(const x of L){const v=num(x.q.value),sp=x.s.value.trim(),ks=nk(sp);if(!(v>0))return void(m.textContent='Le prix'+(sp?' chez '+sp:'')+' doit être supérieur à 0.');
+      if(seen.has(ks)||DB.all('goods').some(y=>nk(y.name)===k2&&nk(y.supplier)===ks&&!g.offers.some(o=>o.id===y.id)))return void(m.textContent='Il y a déjà un prix pour cette denrée '+(sp?'chez '+sp:'sans fournisseur')+'.');seen.add(ks);
+      out.push({...x.o,name:nn,supplier:sp,price:v===+fr(x.o.price,4).replace(',','.')?x.o.price:v,unit:x.u.value})}
+    try{
+      const ch=out.filter((x,i)=>x.price!==L[i].o.price||x.unit!==L[i].o.unit),same=out.filter(x=>!ch.includes(x)).map(x=>['goods',x]);
+      /* un nouveau nom suit dans les recettes, les inventaires en cours et les commandes en cours */
+      const ren=a=>a.map(i=>nk(i.name)===k?{...i,name:nn}:i),link=nn===g.name?[]:[...DB.all('recipes').filter(r=>r.ings.some(i=>nk(i.name)===k)).map(r=>['recipes',{...r,ings:ren(r.ings)}]),...['inventories','orders'].flatMap(t=>DB.all(t).filter(v=>!v.done&&v.items.some(i=>nk(i.name)===k)).map(v=>[t,{...v,items:ren(v.items)}]))];
+      if(same.length||link.length)await DB.many([...same,...link]);if(ch.length)await saveGoods(ch);else await fixInvs();
+      c();toast('Denrée modifiée');draw()}catch(x){m.textContent=x.message}})},'Enregistrer'));
+}
 function goodForm(g,pre,done){
   const o=g||{name:'',supplier:'',price:null,unit:'kg',...pre},[a,ad]=dlist(groups().map(x=>x.name)),[b,bd]=dlist(DB.all('goods').map(x=>x.supplier));
   const n=h('input',{type:'text',list:a,value:o.name,placeholder:'Ex. Beurre doux'}),s=h('input',{type:'text',list:b,value:o.supplier,placeholder:'Ex. Metro'}),pr=h('input',{type:'text',inputmode:'decimal',value:o.price!=null?fr(o.price,4):'',placeholder:'Ex. 8,50'}),u=select(GU,GU.includes(o.unit)?o.unit:'kg'),m=h('div',{class:'note err',role:'alert'});
@@ -933,13 +1031,23 @@ async function fixInvs(){
 SCR.invs=()=>{
   const L=DB.all('inventories').sort((a,b)=>b.date-a.date);
   return [backBtn(),head('Inventaire'),h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{try{const r=await DB.many([['inventories',{date:Date.now(),person:'',items:[],done:false}]]);go('inv',{id:r[0].id})}catch(x){fail('Création impossible',x)}})},ic(I.plus,22,2.6),'Nouvel inventaire'),
-    sec('Historique'),L.length?h('div',{class:'card'},L.map(v=>{const b=invBad(v).length;return h('button',{class:'row',style:'min-height:74px',onclick:()=>go('inv',{id:v.id})},h('span',{class:'gr'},h('b',{},invDate(v)),h('small',{},(v.person||'Sans responsable')+', '+pl(v.items.length,'denrée'))),h('span',{class:'val'},eur(invSum(v)),!v.done?h('small',{style:'color:var(--ye)'},'En cours'):b?h('small',{class:'err'},pl(b,'erreur')):null),chev())})):empty('Aucun inventaire pour l’instant.')];
+    sec('Historique'),L.length?h('div',{class:'card'},L.map(v=>{const b=invBad(v).length;return swipeRow(h('button',{class:'row',style:'min-height:74px',onclick:()=>go('invView',{id:v.id})},h('span',{class:'gr'},h('b',{},invDate(v)),h('small',{},(v.person||'Sans responsable')+', '+pl(v.items.length,'denrée'))),h('span',{class:'val'},eur(invSum(v)),!v.done?h('small',{style:'color:var(--ye)'},'En cours'):b?h('small',{class:'err'},pl(b,'erreur')):null),chev()),[['Exporter','ex',()=>invPdf(v)],['Modifier','mo',()=>go('inv',{id:v.id})]])})):empty('Aucun inventaire pour l’instant.'),
+    L.length?h('p',{class:'note'},'Glisse un inventaire vers la gauche pour l’exporter ou le modifier.'):null];
+};
+/* lecture seule */
+SCR.invView=p=>{
+  const v=DB.get('inventories',p.id);if(!v)return [backBtn(),empty('Cet inventaire n’existe plus.')];
+  const b=invBad(v),kv=(k,x)=>h('div',{class:'row'},h('span',{style:'color:var(--mute);flex:1'},k),h('b',{style:'font-weight:600;overflow-wrap:anywhere'},x));
+  return [backBtn(),head('Inventaire',v.done?null:'En cours'),h('div',{class:'card'},kv('Date',invDate(v)),kv('Responsable',v.person||'Non indiqué')),
+    sec('Denrées',v.items.length?String(v.items.length):null),v.items.length?h('div',{class:'card'},v.items.map(i=>h('div',{class:'row',style:'min-height:66px'},h('span',{class:'gr'},h('b',{},i.name),h('small',{},fr(i.qty,3)+' × '+fr(i.weight,3)+' '+i.unit)),h('span',{class:'val'+(i.err?' err':''),style:i.err?'font-size:14px':''},i.err||eur(i.total))))):empty('Aucune denrée.'),
+    h('div',{class:'card pad',style:'border-color:'+(b.length?'var(--re)':'var(--line)')},h('div',{class:'between'},h('b',{},b.length?'Total incomplet':'Total'),h('b',{style:'font-size:28px;letter-spacing:-.8px'},eur(invSum(v)))),b.length?h('div',{class:'err',style:'font-size:14px;margin-top:4px'},pl(b.length,'denrée non comptée','denrées non comptées')+'.'):null),
+    h('button',{class:'btn alt',onclick:e=>busy(e.currentTarget,()=>invPdf(v))},'Exporter en PDF'),h('p',{class:'note',style:'text-align:center'},'Pour le modifier, glisse-le vers la gauche dans la liste.')];
 };
 SCR.inv=p=>{
   const v=DB.get('inventories',p.id);if(!v)return [backBtn(),empty('Cet inventaire n’existe plus.')];
   const b=invBad(v),save=async o=>{try{const n={...DB.get('inventories',v.id),...o};await DB.put('inventories',n);if(n.done)await invLog(n);return true}catch(e){fail('Inventaire non enregistré',e);return false}};
   const kind=[...new Set(b.map(i=>i.err))];
-  return [backBtn(),head(v.done?'Inventaire':'Nouvel inventaire'),
+  return [backBtn(),head(v.done?'Modifier l’inventaire':'Inventaire en cours'),
     h('div',{class:'card'},h('div',{class:'row'},h('span',{style:'color:var(--mute);flex:1'},'Date'),h('b',{style:'font-weight:600'},invDate(v))),h('label',{class:'row',for:'resp'},h('span',{style:'color:var(--mute)'},'Responsable'),h('input',{id:'resp',class:'inl',style:'color:var(--ink)',type:'text',autocomplete:'off',placeholder:'Nom de la personne',value:v.person,onchange:e=>save({person:e.target.value.trim()}).then(()=>{if(cur().s==='invs')refresh()})}))),
     sec('Denrées',h('button',{class:'mini',onclick:()=>itemForm(v.id,-1)},'Ajouter')),
     v.items.length?h('div',{class:'card'},v.items.map((i,n)=>h('button',{class:'row',style:'min-height:68px',onclick:()=>itemForm(v.id,n)},h('span',{class:'gr'},h('b',{},i.name),h('small',{},fr(i.qty,3)+' × '+fr(i.weight,3)+' '+i.unit)),h('span',{class:'val'+(i.err?' err':''),style:i.err?'font-size:14px':''},i.err||eur(i.total))))):empty('Ajoute ta première denrée. Tout est enregistré au fur et à mesure.'),
@@ -1023,13 +1131,24 @@ function pdfDoc(title,sub){
 const fname=s=>slug(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'export';
 async function recPdf(r,k){
   try{
-    const D=pdfDoc(r.name,(r.cat||'Sans catégorie')+(Math.abs(k-1)>1e-9?', quantités × '+fr(k,3):'')),d=D.d;
+    const D=pdfDoc(r.name,(r.cat||'Sans catégorie')+(Math.abs(k-1)>1e-9?', quantités × '+fr(k,3):'')+(r.yq>0&&r.yu!=='recette'?' | Donne '+yTxt(r.yq*k,r.yu):'')),d=D.d;
     if(r.ings.length){D.title('Ingrédients');for(const i of r.ings){D.font(0,11.5);const l=d.splitTextToSize(D.t(i.name),120);D.need(l.length*5+4);d.text(l,20,D.y);D.txt(i.qty==null||i.unit==='PM'?'PM':uq(i.qty*k,i.unit,i.unit==='g'||i.unit==='ml'?1:3),190,D.y,{align:'right'});D.y+=(l.length-1)*5;d.setDrawColor(228,220,212);d.line(18,D.y+2.4,192,D.y+2.4);D.y+=8}D.y+=5}
     const st=r.steps.split(/\n+/).map(s=>s.trim()).filter(Boolean);
     if(st.length){D.title('Préparation');st.forEach((s,n)=>{D.font(0,11.5);const l=d.splitTextToSize(D.t(/^\d+[.)]/.test(s)?s:n+1+'. '+s),174);for(const x of l){D.need(6);d.text(x,18,D.y);D.y+=5.6}D.y+=2});D.y+=4}
     if(r.alg.length){D.title('Allergènes');D.font(1,11.5);for(const x of d.splitTextToSize(D.t(r.alg.join(', ')),174)){D.need(6);d.text(x,18,D.y);D.y+=5.6}}
     await deliver(D.foot(),fname(r.name)+'.pdf');
   }catch(e){fail('Export PDF impossible',e,{s:'recipe',p:{id:r.id}})}
+}
+async function invPdf(v){
+  try{
+    const b=invBad(v),D=pdfDoc('Inventaire',jma(new Date(v.date))+(v.person?' | Responsable : '+v.person:'')+(v.done?'':' | En cours')),d=D.d;
+    const hd=()=>{D.font(1,9.5,[120,108,98]);D.txt('Denrée',18,D.y);D.txt('Quantité',148,D.y,{align:'right'});D.txt('Valeur HT',192,D.y,{align:'right'});D.y+=3;d.setDrawColor(242,106,10);d.line(18,D.y,192,D.y);D.y+=7};hd();
+    for(const i of v.items){D.font(0,11);const l=d.splitTextToSize(D.t(i.name),85);if(D.y+l.length*5+4>280){d.addPage();D.y=20;hd();D.font(0,11)}
+      d.text(l,18,D.y);D.txt(fr(i.qty,3)+' × '+fr(i.weight,3)+' '+i.unit,148,D.y,{align:'right'});if(i.err)D.font(0,10,[190,40,20]);D.txt(i.err||eur(i.total),192,D.y,{align:'right'});D.y+=(l.length-1)*5;d.setDrawColor(228,220,212);d.line(18,D.y+2.4,192,D.y+2.4);D.y+=8}
+    D.y+=4;D.need(16);D.font(1,14,[200,72,10]);D.txt(b.length?'Total incomplet HT':'Total HT',18,D.y);D.txt(eur(invSum(v)),192,D.y,{align:'right'});
+    if(b.length){D.y+=7;D.font(0,10.5,[190,40,20]);D.txt(pl(b.length,'denrée non comptée','denrées non comptées')+'.',18,D.y)}
+    await deliver(D.foot(),'inventaire-'+dk(new Date(v.date))+'.pdf');
+  }catch(e){fail('Export PDF impossible',e,{s:'invView',p:{id:v.id}})}
 }
 async function weekPdf(m){
   try{
@@ -1056,7 +1175,7 @@ async function exportBackup(){
 const S=(v,n=200)=>typeof v==='string'?v.slice(0,n):'',N=(v,d=null)=>Number.isFinite(v)?v:d,A=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
 /* remet au propre tout ce qui vient d'un fichier */
 const CLEAN={
-  recipes:d=>({name:S(d.name)||'Sans nom',cat:S(d.cat,60),ings:A(d.ings).map(i=>({name:S(i.name),qty:N(i.qty),unit:RU.includes(i.unit)?i.unit:'PM'})).filter(i=>i.name),steps:S(d.steps,20000),alg:Array.isArray(d.alg)?ALG.filter(a=>d.alg.includes(a)):[],price:N(d.price),img:safeImg(d.img),th:safeImg(d.th),created:N(d.created,Date.now())}),
+  recipes:d=>({name:S(d.name)||'Sans nom',cat:S(d.cat,60),ings:A(d.ings).map(i=>({name:S(i.name),qty:N(i.qty),unit:RU.includes(i.unit)?i.unit:'PM'})).filter(i=>i.name),steps:S(d.steps,20000),alg:Array.isArray(d.alg)?ALG.filter(a=>d.alg.includes(a)):[],price:N(d.price),yq:N(d.yq),yu:YU.includes(d.yu)?d.yu:'part',img:safeImg(d.img),th:safeImg(d.th),created:N(d.created,Date.now())}),
   goods:d=>S(d.name)&&d.price>0&&GU.includes(d.unit)?{name:S(d.name),supplier:S(d.supplier),price:+d.price,unit:d.unit,at:N(d.at,Date.now())}:null,
   shifts:d=>N(d.start)?{start:d.start,end:N(d.end)>d.start?d.end:null,pause:N(d.pause,0)}:null,
   inventories:d=>N(d.date)?{date:d.date,person:S(d.person),done:!!d.done,items:A(d.items).filter(i=>S(i.name)&&UN[i.unit]&&N(i.weight)&&N(i.qty)!=null).map(i=>({name:S(i.name),weight:i.weight,unit:i.unit,qty:i.qty,total:N(i.total),err:N(i.total)==null?S(i.err)||'Prix manquant':null}))}:null,
