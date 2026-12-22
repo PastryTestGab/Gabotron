@@ -187,10 +187,37 @@ button.row:active{background:#2B2724}
 .ged input,.ged select{min-height:50px;width:100%;min-width:0;border:1px solid #6A5B52;border-radius:16px;background:var(--field);padding:0 12px;-webkit-appearance:none;appearance:none}
 .bar{height:8px;border-radius:8px;background:var(--field);margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:8px;background:var(--or)}
+#side{display:none}
+@media (min-width:900px){
+.in-app #side{position:fixed;z-index:5;left:0;top:0;bottom:0;width:236px;display:flex;flex-direction:column;gap:4px;padding:calc(var(--st) + 22px) 14px 20px;background:#1B1918;border-right:1px solid var(--line);overflow-y:auto}
+#side .brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:700;letter-spacing:-.4px;padding:0 8px 18px}
+#side .brand img{width:40px;height:40px;border-radius:11px}
+#side button{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 10px;border-radius:15px;font-size:16px;font-weight:500;text-align:left}
+#side button:hover{background:#25211F}
+#side button.on{background:#35302C;font-weight:600}
+#side button span{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+#side em{margin-left:auto;min-width:24px;padding:0 6px;border-radius:12px;background:var(--re);color:#151515;font:700 14px/24px system-ui;text-align:center}
+#app{max-width:none}
+.in-app #app{margin-left:236px}
+.scr{padding-left:max(28px,calc((100% - 860px)/2));padding-right:max(28px,calc((100% - 860px)/2));padding-top:32px}
+.login{padding-left:max(28px,calc((100% - 420px)/2));padding-right:max(28px,calc((100% - 420px)/2));padding-top:9vh}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;gap:16px 20px;padding-bottom:40px}
+.dash>*{align-self:start}
+.dash>.top{grid-column:1/3}
+.dash>.top .logo{display:none}
+.dash>.clock{grid-column:1;grid-row:2/5}
+.dash>.g3,.dash>.sec,.dash>.card{grid-column:2}
+#pill,#pill.on,#tools,#veil{display:none}
+button.row:hover{background:#2B2724}
+.ov{align-items:center}
+.sh{max-width:480px;margin-bottom:var(--kb,0px);border-radius:32px}
+.bars{height:200px}
+}
 </style>
 <script src="jspdf.umd.min.js" defer></script>
 </head>
 <body>
+<nav id="side" aria-label="Menu"></nav>
 <div id="app">
 <button id="pill"></button>
 <div id="veil"></div>
@@ -200,7 +227,7 @@ button.row:active{background:#2B2724}
 <script>
 "use strict";
 /* ===================== OUTILS DE BASE ===================== */
-const VERSION='1.7';
+const VERSION='2.0';
 const $=i=>document.getElementById(i);
 function h(tag,a,...kids){
   const e=document.createElement(tag);
@@ -251,7 +278,7 @@ const ago=t=>{const d=new Date(t),n=new Date(),q=Math.round((pd(dk(n))-pd(dk(d))
 /* ===================== STOCKAGE (IndexedDB) ===================== */
 const COLLS=['recipes','goods','shifts','inventories','orders','logs','settings'];
 const DB={
-  idb:null,uid:null,mem:{},accounts:[],session:null,volatile:false,rev:0,
+  idb:null,uid:null,mem:{},accounts:[],session:null,volatile:false,rev:0,meta:new Map(),cursor:null,
   async open(){
     try{
       this.idb=await new Promise((ok,ko)=>{const r=indexedDB.open('gabotron',1);
@@ -260,6 +287,7 @@ const DB={
       this.idb.onversionchange=()=>this.idb.close();
       const all=await this.byUser('_');
       this.accounts=all.filter(x=>x.c==='accounts').map(x=>x.d);
+      const sv=all.find(x=>x.k==='_/server');if(sv){SRV.conf=sv.d.conf;SRV.ses=sv.d.ses}
       this.session=(all.find(x=>x.k==='_/session')||{d:{}}).d.uid||null;
       try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
     }catch(e){this.volatile=true}
@@ -274,25 +302,43 @@ const DB={
   },
   async saveAccount(a){await this.tx(s=>s.put({k:'_/accounts/'+a.id,u:'_',c:'accounts',d:a}));const i=this.accounts.findIndex(x=>x.id===a.id);i<0?this.accounts.push(a):this.accounts[i]=a},
   async setSession(uid){await this.tx(s=>s.put({k:'_/session',u:'_',c:'session',d:{uid}}));this.session=uid},
+  /* meta : par document, m = heure de modification, q = à envoyer au serveur, x = supprimé */
   async login(uid){
-    this.rev++;this.uid=uid;this.mem={};COLLS.forEach(c=>this.mem[c]=new Map());
-    if(this.idb)for(const x of await this.byUser(uid))if(this.mem[x.c])this.mem[x.c].set(x.d.id,x.d);
+    this.rev++;this.uid=uid;this.mem={};this.meta=new Map();this.cursor=null;COLLS.forEach(c=>this.mem[c]=new Map());
+    if(this.idb){for(const x of await this.byUser(uid)){if(!this.mem[x.c]||!x.d)continue;if(!x.x)this.mem[x.c].set(x.d.id,x.d);this.meta.set(x.c+'/'+x.d.id,{m:x.m||1,q:!!x.q,x:!!x.x})}
+      const r=(await this.byUser('_')).find(x=>x.k==='_/cursor/'+uid);this.cursor=r?r.d.t:null}
   },
   all(c){return [...(this.mem[c]||new Map()).values()]},
   get(c,id){const m=this.mem[c];return m&&m.get(id)},
   async put(c,d){await this.many([[c,d]]);return d},
-  async many(list){
-    const u=this.uid;list=list.map(([c,d])=>[c,{...d,id:d.id||rid()}]);
-    await this.tx(s=>list.forEach(([c,d])=>s.put({k:u+'/'+c+'/'+d.id,u,c,d})));
-    this.rev++;list.forEach(([c,d])=>this.mem[c].set(d.id,d));return list.map(x=>x[1]);
+  async write(list){ // [c, document, supprimé]
+    const u=this.uid,q=srvOn(),R=list.map(([c,d,x])=>{const k=c+'/'+d.id,o=this.meta.get(k);return {k,c,d,x:!!x,m:Math.max(Date.now(),o?o.m+1:0)}});
+    await this.tx(s=>R.forEach(r=>r.x&&!q?s.delete(u+'/'+r.k):s.put({k:u+'/'+r.k,u,c:r.c,d:r.d,m:r.m,...(q?{q:1}:{}),...(r.x?{x:1}:{})})));
+    if(this.uid!==u)return;this.rev++;
+    for(const r of R){r.x?this.mem[r.c].delete(r.d.id):this.mem[r.c].set(r.d.id,r.d);r.x&&!q?this.meta.delete(r.k):this.meta.set(r.k,{m:r.m,q,x:r.x})}
+    if(q)later();
   },
-  async delMany(c,ids){const u=this.uid;await this.tx(s=>ids.forEach(i=>s.delete(u+'/'+c+'/'+i)));this.rev++;ids.forEach(i=>this.mem[c].delete(i))},
-  async del(c,id){const u=this.uid;await this.tx(s=>s.delete(u+'/'+c+'/'+id));this.rev++;this.mem[c].delete(id)}
+  async many(list){list=list.map(([c,d])=>[c,{...d,id:d.id||rid()}]);await this.write(list);return list.map(x=>x[1])},
+  delMany(c,ids){return this.write(ids.map(id=>[c,{id},true]))},
+  del(c,id){return this.delMany(c,[id])},
+  /* reçu du serveur : rien à renvoyer */
+  async apply(rows){
+    const u=this.uid;await this.tx(s=>rows.forEach(r=>{const k=u+'/'+r.c+'/'+r.id;r.x?s.delete(k):s.put({k,u,c:r.c,d:{...r.d,id:r.id},m:r.m})}));
+    this.rev++;for(const r of rows){const k=r.c+'/'+r.id;if(r.x){this.mem[r.c].delete(r.id);this.meta.delete(k)}else{this.mem[r.c].set(r.id,{...r.d,id:r.id});this.meta.set(k,{m:r.m,q:false,x:false})}}
+  },
+  /* envoyé : on ne marque que ce qui n'a pas changé entre-temps */
+  async sent(rows){
+    const u=this.uid,L=rows.filter(r=>{const v=this.meta.get(r.c+'/'+r.id);return v&&v.q&&v.m===r.m});
+    await this.tx(s=>L.forEach(r=>{const k=u+'/'+r.c+'/'+r.id;r.x?s.delete(k):s.put({k,u,c:r.c,d:this.get(r.c,r.id),m:r.m})}));
+    for(const r of L)r.x?this.meta.delete(r.c+'/'+r.id):this.meta.set(r.c+'/'+r.id,{m:r.m,q:false,x:false});
+  },
+  async setCursor(t){const u=this.uid;await this.tx(s=>s.put({k:'_/cursor/'+u,u:'_',c:'cursor',d:{t}}));this.cursor=t},
+  async wipe(u){const L=await this.byUser(u);await this.tx(s=>{L.forEach(x=>s.delete(x.k));s.delete('_/cursor/'+u)})}
 };
-const DEF={id:'main',hours:35,rate:0,sup:25,pause:0,key:'',backup:0};
+const DEF={id:'main',hours:35,rate:0,sup:25,pause:0,key:'',backup:0,name:''};
 const cfg=()=>({...DEF,...(DB.get('settings','main')||{})});
 const setCfg=o=>DB.put('settings',{...cfg(),...o});
-const acc=()=>DB.accounts.find(a=>a.id===DB.uid)||{name:''};
+const acc=()=>srvOn()?{name:cfg().name||SRV.ses.email.split('@')[0],created:SRV.ses.since}:DB.accounts.find(a=>a.id===DB.uid)||{name:''};
 
 /* mots de passe : on ne garde qu'une empreinte */
 async function hash(pw,salt){
@@ -312,8 +358,8 @@ async function secret(o,pw,code){
 /* ===================== JOURNAL (Output) ===================== */
 async function log(l,ti,d,o={}){
   try{
-    const old=o.key&&DB.all('logs').find(x=>x.key===o.key&&!x.done);
-    const x={...(old||{}),l,ti,d:d||'',t:Date.now(),go:o.go||null,key:o.key||null,done:false};
+    const id=o.key?('k-'+o.key).slice(0,150):null,old=o.key&&(DB.all('logs').find(x=>x.key===o.key&&!x.done)||DB.get('logs',id));
+    const x={...(old||(id?{id}:{})),l,ti,d:d||'',t:Date.now(),go:o.go||null,key:o.key||null,done:false};
     await DB.put('logs',x);
     const all=DB.all('logs').sort((a,b)=>b.t-a.t);
     for(const y of all.slice(300))await DB.del('logs',y.id);
@@ -340,8 +386,8 @@ function draw(dir){
   c.node=null;n.classList.remove('in','bk');n.style.cssText='';if(dir)n.classList.add(dir);
   if(old&&old.isConnected)old.replaceWith(n);else $('app').prepend(n);
   document.querySelectorAll('#app>.scr').forEach(x=>x!==n&&x.remove());
-  view=n;n.scrollTop=top;
-  $('pill').classList.toggle('on',c.s==='dash');
+  view=n;n.scrollTop=top;sideFill();
+  $('pill').classList.toggle('on',c.s==='dash');srvUi();
 }
 const refresh=()=>{if(!cur().p.form)draw()};
 function go(s,p={}){
@@ -503,6 +549,19 @@ function toolsFill(){
   $('apps').replaceChildren(...APPS.map(([s,t,g,c,d])=>h('button',{class:'app',onclick:()=>{toolsTo(null);go(s)}},
     h('span',{style:`background:linear-gradient(180deg,${g})`},ic(d,38,1.8,c),s==='output'&&n?h('em',{'aria-label':pl(n,'erreur')},n):null),t)));
 }
+/* menu fixe à gauche sur ordinateur et iPad en paysage */
+async function jump(s){
+  if(cur().s===s)return;const p=cur().p;closeAll();
+  if(p.dirty&&p.dirty()){if(!await ask('Quitter sans enregistrer ?','Ce que tu as écrit sera perdu.','Quitter',true))return;p.dirty=null}
+  go(s);if(stack.length>4)stack[stack.length-4].node=null;
+}
+const PARENT={recipe:'recipes',recForm:'recipes',good:'goods',scan:'goods',inv:'invs',invView:'invs',order:'orders'};
+function sideFill(){
+  const s=$('side');document.body.classList.toggle('in-app',!!DB.uid);if(!DB.uid)return;const c=PARENT[cur().s]||cur().s,n=openLogs('err').length;
+  s.replaceChildren(h('div',{class:'brand'},h('img',{src:'icon-192.png',alt:''}),'Gabotron'),...[['dash','Accueil','#FF9F45,#C22A12','#fff','M4 11l8-7 8 7v9h-5v-6H9v6H4z'],...APPS].map(([k,t,g,col,d])=>h('button',{class:c===k?'on':'','aria-current':c===k?'page':null,onclick:()=>jump(k)},h('span',{style:`background:linear-gradient(180deg,${g})`},ic(d,20,2,col)),t,k==='output'&&n?h('em',{},n):null)));
+}
+const mouse=()=>matchMedia('(hover:hover) and (pointer:fine)').matches;
+const hint=(a,b)=>h('p',{class:'note'},(mouse()?'Fais un clic droit sur '+a:'Glisse '+a+' vers la gauche')+' pour '+b);
 function toolsInit(){
   const drag=(el,start,tap)=>{let y0=0,b=0,on=false,mv=false,ly=0,lt=0,v=0;
     el.addEventListener('pointerdown',e=>{on=true;mv=false;v=0;y0=ly=e.clientY;lt=e.timeStamp;toolsFill();b=start();el.setPointerCapture(e.pointerId)});
@@ -538,12 +597,194 @@ async function shrink(file,max,q){
   }finally{URL.revokeObjectURL(u)}
 }
 
+/* ===================== SERVEUR (Supabase) ===================== */
+/* L'appli travaille toujours sur la copie de l'appareil ; le serveur reçoit et renvoie les changements. */
+const SRV={conf:null,ses:null,st:'',err:'',last:0,run:null,again:false,stale:false,tm:0};
+const srvOn=()=>!!(SRV.ses&&DB.uid===SRV.ses.uid);
+class NetErr extends Error{}
+class AuthErr extends Error{}
+function srvConf(url,key){
+  url=String(url||'').trim();key=String(key||'').trim();
+  if(url.startsWith('GAB1.')){try{[url,key]=atob(url.slice(5)).split('|')}catch(e){throw new Error('Ce code d’appareil est incomplet')}}
+  let u;try{u=new URL(/^https?:/.test(url)?url:'https://'+url)}catch(e){throw new Error('L’adresse du projet n’est pas correcte')}
+  if(u.protocol!=='https:'&&!/^(localhost|127\.0\.0\.1)$/.test(u.hostname))throw new Error('L’adresse du projet doit commencer par https');
+  if(/^(www\.)?supabase\.com$/.test(u.hostname))throw new Error('C’est l’adresse du site. Il faut celle du projet, qui finit par .supabase.co');
+  let role='';if(key.startsWith('eyJ'))try{role=JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role}catch(e){}
+  if(key.startsWith('sb_secret_')||role==='service_role')throw new Error('Cette clé est secrète, ne la mets jamais ici. Utilise la clé « publishable »');
+  if(!key.startsWith('sb_publishable_')&&role!=='anon')throw new Error('La clé doit commencer par sb_publishable_');
+  return {url:u.origin,key};
+}
+const devCode=()=>'GAB1.'+btoa(SRV.conf.url+'|'+SRV.conf.key);
+const srvSave=()=>DB.tx(s=>s.put({k:'_/server',u:'_',c:'server',d:{conf:SRV.conf,ses:SRV.ses}}));
+async function http(path,{method='POST',body,token,conf=SRV.conf}={}){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),45000);let r,j=null;
+  try{r=await fetch(conf.url+path,{method,signal:ac.signal,headers:{apikey:conf.key,...(body?{'content-type':'application/json'}:{}),...(token?{authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});const t=await r.text();try{j=t?JSON.parse(t):null}catch(e){}}
+  catch(e){throw new NetErr('Serveur injoignable')}finally{clearTimeout(tm)}
+  if(r.ok)return j;
+  const e=new Error((j&&(j.msg||j.message||j.error_description))||'erreur '+r.status);e.status=r.status;e.code=(j&&(j.error_code||j.code))||'';
+  if(r.status>=500||r.status===429)throw Object.assign(new NetErr(r.status===429?'Trop d’essais. Attends une minute':'Le serveur ne répond pas. Le projet est peut-être en pause'),{status:r.status});
+  throw e;
+}
+const ses=j=>({access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,uid:j.user.id,email:j.user.email||''});
+async function srvLogin(conf,email,password){
+  try{return ses(await http('/auth/v1/token?grant_type=password',{conf,body:{email:email.trim(),password}}))}
+  catch(e){if(e instanceof NetErr)throw e;throw new Error(e.code==='invalid_credentials'||/invalid login/i.test(e.message)?'E-mail ou mot de passe incorrect.':e.code==='email_not_confirmed'?'Cet e-mail n’est pas confirmé. Dans Supabase, recrée l’utilisateur avec « Auto Confirm User ».':e.status===401?'La clé du projet est refusée.':'Connexion impossible : '+e.message)}
+}
+/* vérifie que le script SQL a bien été lancé */
+async function srvCheck(conf,token){try{await http('/rest/v1/rpc/gab_pull',{conf,token,body:{since:'infinity',n:1}})}catch(e){if(e instanceof NetErr)throw e;throw new Error(e.status===404||/^PGRST/.test(e.code)?'La base n’est pas prête. Lance d’abord le fichier supabase.sql dans SQL Editor.':'La base a refusé l’accès : '+e.message)}}
+const lock=fn=>navigator.locks?navigator.locks.request('gabotron-token',fn):fn();
+async function token(force){
+  const bad=SRV.ses.access;if(!force&&SRV.ses.exp-Date.now()>60000)return bad;
+  return lock(async()=>{
+    const r=DB.idb&&(await DB.byUser('_')).find(x=>x.k==='_/server');if(r&&r.d.ses&&SRV.ses&&r.d.ses.uid===SRV.ses.uid)SRV.ses=r.d.ses; // un autre onglet l'a peut-être déjà renouvelé
+    if(!SRV.ses)throw new AuthErr('Déconnecté');
+    if(SRV.ses.access!==bad&&SRV.ses.exp-Date.now()>60000)return SRV.ses.access;
+    try{const n=ses(await http('/auth/v1/token?grant_type=refresh_token',{body:{refresh_token:SRV.ses.refresh}}));SRV.ses={...SRV.ses,...n};await srvSave();return n.access}
+    catch(e){if(e instanceof NetErr)throw e;throw new AuthErr('Reconnexion nécessaire')}
+  });
+}
+async function rpc(fn,body){
+  try{return await http('/rest/v1/rpc/'+fn,{body,token:await token()})}
+  catch(e){if(e.status!==401)throw e;return http('/rest/v1/rpc/'+fn,{body,token:await token(true)})}
+}
+/* retire les caractères que la base refuse, pour qu'un seul texte ne bloque pas tout */
+const tidy=d=>JSON.parse(JSON.stringify(d,(k,v)=>typeof v==='string'?(v.toWellFormed?v.toWellFormed():v).replace(/\u0000/g,''):v));
+const pending=()=>[...DB.meta].filter(([,v])=>v.q);
+async function push(){
+  for(;;){
+    const todo=pending();if(!todo.length)return;
+    const rows=[];let size=0;
+    for(const [k,v] of todo){const i=k.indexOf('/'),c=k.slice(0,i),id=k.slice(i+1);let d=v.x?null:DB.get(c,id);if(d)d=tidy(d);if(c==='settings'&&d){d={...d};delete d.key}
+      const z=d?JSON.stringify(d).length:0;if(rows.length&&(size+z>1.5e6||rows.length>=150))break;size+=z;rows.push({c,id,d,m:v.m,x:!!v.x})}
+    const no=await rpc('gab_push',{rows});if(!srvOn())return;
+    await DB.sent(rows);await receive(no||[],true);
+  }
+}
+async function receive(rows,force){
+  const list=rows.filter(r=>r&&COLLS.includes(r.c)&&typeof r.id==='string'&&(r.x||(r.d&&typeof r.d==='object'))).filter(r=>{const v=DB.meta.get(r.c+'/'+r.id);return !v||(v.q?r.m>v.m||(force&&r.m>=v.m):r.m!==v.m||!!r.x!==!!v.x)});
+  if(!list.length)return false;
+  await DB.apply(list.map(r=>r.c==='settings'&&!r.x?{...r,d:{...r.d,key:cfg().key}}:r));SRV.stale=true;return true;
+}
+async function pull(){
+  let ch=false;
+  for(;;){const u=DB.uid,j=await rpc('gab_pull',{since:DB.cursor||'-infinity',n:40});if(!srvOn()||DB.uid!==u)return ch;
+    ch=await receive(j.rows)||ch;if(j.t){await DB.setCursor(j.t)}if(j.n<40)return ch}
+}
+/* une seule synchronisation à la fois ; une demande pendant ce temps en relance une */
+function sync(){
+  if(!srvOn())return Promise.resolve(false);if(SRV.run){SRV.again=true;return SRV.run}
+  SRV.run=(async()=>{
+    let ok=false;SRV.st='sync';srvUi();
+    try{await push();if(await pull()&&srvOn()){await fixInvs();await alerts()}if(srvOn())await push();SRV.st='ok';SRV.err='';SRV.last=Date.now();ok=true;if(srvOn())await settle('srv')}
+    catch(e){if(!srvOn())return false;SRV.err=e.message;SRV.st=e instanceof AuthErr?'auth':e instanceof NetErr?'net':'err';
+      if(SRV.st==='auth')await log('att','Reconnecte-toi au serveur','Tes changements restent sur cet appareil en attendant',{key:'srv',go:{s:'settings',p:{}}});
+      else if(SRV.st==='err')await log('err','Synchronisation impossible',e.message,{key:'srv',go:{s:'settings',p:{}}})}
+    finally{SRV.run=null;srvUi();soft();if(SRV.again){SRV.again=false;if(ok)later(50)}}
+    return ok;
+  })();return SRV.run;
+}
+function later(ms=1500){clearTimeout(SRV.tm);SRV.tm=setTimeout(()=>srvOn()&&sync(),ms)}
+/* rafraîchit l'écran quand ça ne dérange pas une saisie */
+function soft(){
+  if(!SRV.stale||!DB.uid)return;const a=document.activeElement;
+  if(sheets.length||tPos!=null||opRow||cur().p.form||cur().p.rows||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||document.querySelector('.ov1'))return;
+  SRV.stale=false;draw();
+}
+function srvTxt(){
+  const n=pending().length,w=n?pl(n,'changement')+' en attente':'';
+  return SRV.st==='sync'?'Synchronisation…':SRV.st==='auth'?'Reconnexion nécessaire':SRV.st==='net'?(w||'Hors ligne'):SRV.st==='err'?'Erreur':SRV.last?(w||'À jour, '+hm(SRV.last)):w||'En attente';
+}
+const srvBad=()=>srvOn()&&(SRV.st==='auth'||SRV.st==='err'||(SRV.st==='net'&&pending().length>0));
+function srvUi(){const a=$('srv-st');if(a)a.textContent=srvTxt();const b=$('srv-d');if(b){b.textContent=srvBad()?(SRV.st==='net'?'Hors ligne, '+srvTxt():SRV.st==='auth'?'Serveur : reconnexion nécessaire':'Serveur : synchronisation impossible'):'';b.style.display=srvBad()?'':'none'}}
+
+/* ---------- connexion ---------- */
+async function srvEnter(conf,s){
+  await srvCheck(conf,s.access);
+  const from=DB.accounts.filter(a=>!a.adopted&&a.id!==s.uid),pre=from.find(a=>a.id===DB.uid)||from.find(a=>a.id===DB.session)||from[0];
+  SRV.conf=conf;SRV.ses={...s,since:Date.now()};SRV.st='';SRV.last=0;await srvSave();await DB.setSession(null).catch(()=>{});await DB.login(s.uid);
+  root('dash');await sync();if(srvOn())draw();
+  if(pre&&srvOn())await adopt(pre);else if(srvOn()&&!DB.mem.recipes.size)await offerOld();
+}
+/* envoie les données de l'ancien compte local, sans écraser ce que le serveur a déjà */
+async function adopt(a){
+  const all=(await DB.byUser(a.id)).filter(x=>COLLS.includes(x.c)&&!x.x),n=c=>all.filter(x=>x.c===c).length;
+  if(!['recipes','goods','shifts','inventories','orders'].some(n)){await DB.saveAccount({...a,adopted:true});return}
+  if(!await ask('Envoyer les données de cet appareil ?',[pl(n('recipes'),'recette'),pl(n('goods'),'prix','prix'),pl(n('shifts'),'service pointé','services pointés'),pl(n('inventories'),'inventaire')].join(', ')+'. Elles seront ajoutées à ton compte en ligne.','Envoyer'))return;
+  try{
+    const has=new Set(DB.all('goods').map(g=>nk(g.name)+'|'+nk(g.supplier))),old=all.find(x=>x.c==='settings'),mine=DB.get('settings','main');
+    const L=all.filter(x=>!DB.meta.has(x.c+'/'+x.d.id)&&!(x.c==='goods'&&has.has(nk(x.d.name)+'|'+nk(x.d.supplier)))).map(x=>[x.c,x.c==='settings'?{...x.d,name:x.d.name||a.name}:x.d]);
+    if(L.length)await DB.many(L);if(mine&&old&&old.d.key&&!cfg().key)await setCfg({key:old.d.key});if(!cfg().name)await setCfg({name:a.name});
+    await DB.saveAccount({...a,adopted:true});draw();
+    toast(await sync()?'Données envoyées':'Données gardées ici, envoi dès que le serveur répond');draw();
+  }catch(e){fail('Envoi impossible',e,{s:'settings',p:{}})}
+}
+const lform=(m,b,fn,...k)=>h('form',{style:'display:flex;flex-direction:column;gap:14px',onsubmit:e=>{e.preventDefault();m.textContent='';busy(b,async()=>{try{await fn()}catch(x){m.textContent=x.message}})}},...k,m,b);
+const ylink=(t,fn)=>h('button',{class:'btn del',style:'color:var(--ye);margin-top:-6px',onclick:fn},t);
+const mailIn=v=>h('input',{type:'email',autocomplete:'username',autocapitalize:'off',autocorrect:'off',placeholder:'toi@exemple.fr',value:v||''});
+SCR.welcome=()=>loginWrap('Gabotron',h('p',{style:'text-align:center;color:var(--soft)'},'Où veux-tu garder tes données ?'),
+  h('button',{class:'btn',onclick:()=>go('connect')},'Sur mon serveur'),h('p',{class:'note',style:'text-align:center;margin-top:-6px'},'Les mêmes données sur l’iPhone et l’ordinateur.'),
+  h('button',{class:'btn alt',onclick:()=>go('signup')},'Seulement sur cet appareil'));
+SCR.connect=()=>{
+  const u=h('input',{type:'text',inputmode:'url',autocapitalize:'off',autocorrect:'off',autocomplete:'off',placeholder:'https://….supabase.co',value:SRV.conf?SRV.conf.url:''}),k=h('input',{type:'text',autocapitalize:'off',autocorrect:'off',autocomplete:'off',placeholder:'sb_publishable_…',value:SRV.conf?SRV.conf.key:''}),kf=field('Clé « publishable »',k),e=mailIn(),p=pwIn('Ton mot de passe','current-password'),m=h('div',{class:'note err',role:'alert'}),b=h('button',{class:'btn',type:'submit'},'Se connecter');
+  u.addEventListener('input',()=>{kf.style.display=u.value.trim().startsWith('GAB1.')?'none':''});
+  return loginWrap('Ton serveur',lform(m,b,async()=>{const c=srvConf(u.value,k.value),s=await srvLogin(c,e.value,p.value);p.blur();await srvEnter(c,s)},field('Adresse du projet, ou code d’appareil',u),kf,field('E-mail',e),field('Mot de passe',p)),ylink('Retour',()=>back()));
+};
+function srvLoginScreen(){
+  const e=mailIn(SRV.mail),p=pwIn('Ton mot de passe','current-password'),m=h('div',{class:'note err',role:'alert'}),b=h('button',{class:'btn',type:'submit'},'Se connecter');
+  return loginWrap('Connexion',lform(m,b,async()=>{const s=await srvLogin(SRV.conf,e.value,p.value);p.blur();await srvEnter(SRV.conf,s)},field('E-mail',e),field('Mot de passe',p)),
+    ylink('Mot de passe oublié',()=>forgot(e.value)),h('button',{class:'btn del',style:'color:var(--mute);margin-top:-10px',onclick:()=>go('connect')},'Changer de serveur'),
+    h('p',{class:'note',style:'text-align:center'},'Tu restes connecté sur cet appareil jusqu’à ce que tu te déconnectes dans Settings.'));
+}
+function forgot(v){
+  const e=mailIn(v),m=h('div',{class:'note err',role:'alert'}),c=sheet('Mot de passe oublié',h('p',{style:'color:var(--soft);font-size:16px'},'Tu vas recevoir un lien par e-mail pour en choisir un nouveau.'),field('E-mail',e),m,h('button',{class:'btn',onclick:x=>busy(x.currentTarget,async()=>{
+    if(!/.+@.+\..+/.test(e.value.trim()))return void(m.textContent='Indique ton adresse e-mail.');
+    try{await http('/auth/v1/recover?redirect_to='+encodeURIComponent(location.origin+location.pathname+'?k='+SRV.conf.key),{body:{email:e.value.trim()}});c();toast('E-mail envoyé si cette adresse a un compte')}catch(z){m.textContent=z.message}})},'Envoyer le lien'));
+}
+/* arrivée depuis le lien reçu par e-mail */
+function recoveryLink(){
+  const q=new URLSearchParams(location.hash.slice(1)),err=q.get('error_description');if(!err&&q.get('type')!=='recovery')return null;
+  const k=new URLSearchParams(location.search).get('k')||(SRV.conf&&SRV.conf.key)||'',t=q.get('access_token')||'';
+  try{history.replaceState(null,'',location.pathname)}catch(e){}
+  if(err)return {err:'Ce lien n’est plus valable. Demande-en un nouveau.'};
+  try{const iss=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).iss,conf=srvConf(new URL(iss).origin,k);if(SRV.conf&&SRV.conf.url!==conf.url)throw 0;if(!/\.supabase\.co$|^localhost$|^127\.0\.0\.1$/.test(new URL(conf.url).hostname))throw 0;return {conf,t}}catch(e){return {err:'Ce lien ne correspond pas à ton serveur.'}}
+}
+SCR.newpw=x=>{
+  const a=pwIn('8 caractères minimum','new-password'),b=pwIn('Encore une fois','new-password'),m=h('div',{class:'note err',role:'alert'}),s=h('button',{class:'btn',type:'submit'},'Changer le mot de passe');
+  return loginWrap('Nouveau mot de passe',lform(m,s,async()=>{const z=pwCheck(a.value,b.value);if(z)throw new Error(z);await setPw(x.conf,x.t,a.value);toast('Mot de passe changé. Connecte-toi avec le nouveau',null,null,7000);root(DB.uid?'dash':'login')},field('Nouveau mot de passe',a),field('Confirme',b)),h('p',{class:'note',style:'text-align:center'},'Serveur : '+new URL(x.conf.url).hostname));
+};
+const pwCheck=(a,b)=>a.length<8?'Le mot de passe doit faire au moins 8 caractères.':a!==b?'Les deux mots de passe sont différents.':'';
+async function setPw(conf,t,password,cur){
+  try{await http('/auth/v1/user',{method:'PUT',conf,token:t,body:{password,...(cur?{current_password:cur}:{})}})}
+  catch(e){if(e instanceof NetErr)throw e;throw new Error(e.code==='same_password'?'Choisis un mot de passe différent de l’ancien.':e.code==='weak_password'?'Ce mot de passe est trop simple.':e.status===401||e.status===403?'Ce lien ou cette session a expiré. Recommence.':'Changement impossible : '+e.message)}
+}
+/* ---------- réglages ---------- */
+function srvPw(){
+  const o=pwIn('','current-password'),a=pwIn('8 caractères minimum','new-password'),b=pwIn('Encore une fois','new-password'),m=h('div',{class:'note err',role:'alert'});
+  const c=sheet('Changer le mot de passe',field('Mot de passe actuel',o),field('Nouveau mot de passe',a),field('Confirme',b),m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{const z=pwCheck(a.value,b.value);if(z)return void(m.textContent=z);
+    try{const s=await srvLogin(SRV.conf,SRV.ses.email,o.value);await setPw(SRV.conf,s.access,a.value,o.value);SRV.ses={...SRV.ses,...s};await srvSave();c();toast('Mot de passe changé')}catch(x){m.textContent=/incorrect/.test(x.message)?'Le mot de passe actuel est incorrect.':x.message}})},'Enregistrer'));
+}
+function srvRelog(){
+  const p=pwIn('Ton mot de passe','current-password'),m=h('div',{class:'note err',role:'alert'});
+  const c=sheet('Se reconnecter',h('p',{style:'color:var(--soft)'},SRV.ses.email),field('Mot de passe',p),m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{try{const s=await srvLogin(SRV.conf,SRV.ses.email,p.value);if(s.uid!==SRV.ses.uid)throw new Error('Ce n’est pas le même compte.');SRV.ses={...SRV.ses,...s};await srvSave();c();if(await sync())toast('Reconnecté');draw()}catch(x){m.textContent=x.message}})},'Se reconnecter'));
+}
+function srvCode(){
+  const c=sheet('Connecter un autre appareil',h('p',{style:'color:var(--soft);font-size:16px'},'Sur l’autre appareil, choisis « Sur mon serveur » et colle ce code. Il faudra aussi ton e-mail et ton mot de passe.'),h('div',{class:'code',style:'font-size:14px;letter-spacing:0;text-align:left'},devCode()),h('button',{class:'btn',onclick:async e=>{e.currentTarget.textContent=await copyText(devCode())?'Code copié ✓':'Appuie longuement sur le code pour le copier'}},'Copier le code'));
+}
+async function srvOut(){
+  let left=0;if(pending().length)await sync();left=pending().length;
+  if(!await ask('Se déconnecter ?',left?pl(left,'changement n’a','changements n’ont')+' pas encore été envoyé'+(left>1?'s':'')+' au serveur et '+(left>1?'seront perdus':'sera perdu')+'.':'Tes données restent sur le serveur et sont effacées de cet appareil.',left?'Perdre et se déconnecter':'Se déconnecter',!!left))return;
+  clearTimeout(SRV.tm);const u=SRV.ses.uid,t=SRV.ses.access;SRV.mail=SRV.ses.email;SRV.ses=null;
+  try{await srvSave();await DB.wipe(u)}catch(e){toast(e.message)}
+  http('/auth/v1/logout?scope=local',{token:t}).catch(()=>{});DB.uid=null;DB.mem={};DB.meta=new Map();root('login');
+}
+
 /* ===================== CONNEXION ===================== */
 const pwIn=(ph,ac)=>h('input',{type:'password',autocomplete:ac,placeholder:ph,autocapitalize:'off'});
 const loginWrap=(t,...k)=>({cls:'login glow',kids:[h('img',{src:'icon-192.png',alt:''}),h('h1',{},t),...k]});
 async function enter(id){await DB.login(id);await DB.setSession(id).catch(()=>{});await alerts();root('dash')}
 SCR.login=()=>{
-  if(!DB.accounts.length)return SCR.signup({});
+  if(SRV.conf)return srvLoginScreen();
+  if(!DB.accounts.length)return SCR.welcome();
   const u=h('input',{type:'text',autocomplete:'username',autocapitalize:'off',autocorrect:'off',placeholder:'Ton nom',value:DB.accounts.length===1?DB.accounts[0].name:''}),p=pwIn('Ton mot de passe','current-password'),m=h('div',{class:'note err',role:'alert'});
   const b=h('button',{class:'btn',type:'submit'},'Se connecter');
   return loginWrap('Connexion',h('form',{style:'display:flex;flex-direction:column;gap:14px',onsubmit:e=>{e.preventDefault();busy(b,async()=>{
@@ -552,7 +793,7 @@ SCR.login=()=>{
       p.blur();await enter(a.id)}catch(x){m.textContent=x.message}})}},
     field('Utilisateur',u),field('Mot de passe',p),m,b),
     h('button',{class:'btn del',style:'color:var(--ye)',onclick:()=>go('reset')},'Mot de passe oublié'),
-    h('button',{class:'btn del',style:'color:var(--ye);margin-top:-10px',onclick:()=>go('signup')},'Créer un autre compte'),
+    h('button',{class:'btn del',style:'color:var(--ye);margin-top:-10px',onclick:()=>go('connect')},'Se connecter à mon serveur'),
     h('p',{class:'note',style:'text-align:center'},'Tu restes connecté sur cet appareil jusqu’à ce que tu te déconnectes dans Settings.'));
 };
 SCR.signup=()=>{
@@ -569,7 +810,7 @@ SCR.signup=()=>{
       try{const code=newCode(),a=await secret({id:rid(),name:n,created:Date.now()},p.value,code);
         await DB.saveAccount(a);p.blur();p1.blur();await enter(a.id);showCode(code,offerOld)}catch(x){m.textContent=x.message}})}},
       field('Utilisateur',u),field('Mot de passe',p),field('Confirme le mot de passe',p1),m,b),
-    DB.accounts.length?h('button',{class:'btn del',style:'color:var(--ye)',onclick:()=>back()},'J’ai déjà un compte'):null);
+    h('button',{class:'btn del',style:'color:var(--ye)',onclick:()=>back()},'Retour'));
 };
 function showCode(code,then){
   const c=sheet('Ton code de secours',h('p',{style:'color:var(--soft)'},'Note-le ou fais une capture. C’est le seul moyen de changer ton mot de passe si tu l’oublies.'),h('div',{class:'code'},code),h('button',{class:'btn',onclick:()=>c()},'C’est noté'));
@@ -613,7 +854,7 @@ async function saveGoods(list){
 async function alerts(){
   const lim=Date.now()-LIMIT;
   for(const s of DB.all('shifts'))if(!s.end&&s.start<lim&&!DB.all('logs').some(x=>x.key==='lost:'+s.id))await log('att','Départ non pointé',JOURS[wd(new Date(s.start))]+' '+jm(new Date(s.start)),{key:'lost:'+s.id,go:{s:'week',p:{m:dk(monday(new Date(s.start))),j:wd(new Date(s.start))}}});
-  const ref=cfg().backup||acc().created||Date.now(),B=14*864e5;
+  const ref=cfg().backup||acc().created||Date.now(),B=(srvOn()?30:14)*864e5;
   if(Date.now()-ref>B&&['recipes','goods','shifts','inventories'].some(c=>DB.mem[c].size)&&!DB.all('logs').some(x=>x.key==='backup'&&(!x.done||Date.now()-x.t<B)))
     await log('att','Pense à ta sauvegarde','Exporte une copie dans Fichiers ou iCloud Drive',{key:'backup',go:{s:'settings',p:{}}});
 }
@@ -634,7 +875,7 @@ function clockState(){
 SCR.dash=()=>{
   const n=new Date(),H=n.getHours(),c=clockState(),R=DB.mem.recipes.size,G=groups().length,E=openLogs('err').length,T=openLogs();
   return {cls:'dash glow',kids:[
-    h('div',{class:'top'},h('div',{},h('div',{class:'sub',style:'margin:0 0 2px'},JOURS[wd(n)]+' '+jm(n)),h('h1',{},(H>=18||H<4?'Bonsoir ':'Bonjour ')+acc().name)),h('img',{class:'logo',src:'icon-192.png',alt:'Gabotron'})),
+    h('div',{class:'top'},h('div',{},h('div',{class:'sub',style:'margin:0 0 2px'},JOURS[wd(n)]+' '+jm(n)),h('h1',{},(H>=18||H<4?'Bonsoir ':'Bonjour ')+acc().name),srvOn()?h('button',{id:'srv-d',style:'display:none;color:var(--ye);font-size:14px;min-height:32px;text-align:left',onclick:()=>go('settings')}):null),h('img',{class:'logo',src:'icon-192.png',alt:'Gabotron'})),
     h('div',{class:'glass clock'},h('div',{class:'between',style:'align-items:flex-start'},h('div',{},h('div',{id:'cs',style:'font-size:15px;color:var(--soft)'},c.s),h('div',{id:'cb',class:'big'},c.b)),h('button',{style:'min-height:44px;color:var(--ye);font-size:15px;font-weight:600',onclick:()=>go('week')},'Détails')),
       h('button',{class:'btn'+(c.o?' out':''),onclick:e=>busy(e.currentTarget,punch)},c.o?'Pointer le départ':'Pointer l’arrivée'),
       c.p?h('button',{class:'between',style:'min-height:44px;margin:-8px 0;font-size:15px;color:var(--soft)','aria-label':'Pause : '+(c.p.pause||0)+' minutes, modifier',onclick:()=>pauseSheet(c.p)},'Pause de ce service',h('b',{style:'color:var(--ye);display:flex;align-items:center;gap:6px'},c.p.pause?c.p.pause+' min':'Ajouter',ic(I.next,16,2.2))):null,
@@ -675,7 +916,7 @@ SCR.recipes=p=>{
     chips.replaceChildren(...(used.length?['',...used]:[]).map(c=>h('button',{class:'chip'+((p.c||'')===c?' on':''),onclick:()=>{p.c=c;const x=chips.scrollLeft;fill();chips.scrollLeft=x}},c||'Toutes')));
   };fill();
   return [backBtn(),head('Recettes',null,h('button',{class:'ico','aria-label':'Nouvelle recette',onclick:()=>go('recForm',{})},ic(I.plus,26,2.6))),
-    DB.mem.recipes.size?h('p',{class:'note'},'Glisse une recette vers la gauche pour l’exporter ou la modifier.'):null,
+    DB.mem.recipes.size?hint('une recette','l’exporter ou la modifier.'):null,
     h('input',{class:'search',type:'search',placeholder:'Rechercher une recette ou un ingrédient','aria-label':'Rechercher',value:p.q||'',oninput:e=>{p.q=e.target.value;fill()}}),chips,box];
 };
 /* ce que donne la recette : { q, u }. Un ancien prix sans rendement valait pour toute la recette */
@@ -740,7 +981,7 @@ SCR.recipe=p=>{
     rows.length?[h('div',{class:'sec',style:'min-height:52px'},h('div',{},h('h2',{style:'margin-bottom:4px'},'Ingrédients'),hint),orig),h('div',{class:'card',style:'padding:6px 16px'},rows.map(x=>x.el)),cost,statCard(r)]:null,
     r.steps?[sec('Préparation'),h('div',{class:'card pad steps'},r.steps)]:null,
     h('button',{class:'btn alt',style:'margin-top:8px',onclick:e=>busy(e.currentTarget,()=>recPdf(r,k))},'Exporter en PDF'),
-    h('p',{class:'note',style:'text-align:center'},'Pour la modifier, glisse-la vers la gauche dans la liste.')];
+    h('p',{class:'note',style:'text-align:center'},mouse()?'Pour la modifier, fais un clic droit dessus dans la liste.':'Pour la modifier, glisse-la vers la gauche dans la liste.')];
 };
 SCR.recForm=p=>{
   p.form=true;const r=p.id?DB.get('recipes',p.id):null,o=r||{name:'',cat:'',ings:[],steps:'',alg:[],price:null,img:''};
@@ -780,7 +1021,7 @@ SCR.goods=p=>{
   return [backBtn(),head('Marchandises',null,h('button',{class:'ico','aria-label':'Ajouter une denrée',onclick:()=>goodForm(null,{},draw)},ic(I.plus,26,2.6))),
     h('button',{class:'btn',onclick:scanStart},ic(I.cam,24,2),'Scanner un bon'),
     cfg().key?h('button',{class:'btn del',style:'color:var(--ye);margin:-8px 0',onclick:scanFree},'Scan gratuit avec l’appli Claude'):null,
-    DB.mem.goods.size?h('p',{class:'note'},'Glisse une denrée vers la gauche pour la modifier ou la supprimer.'):null,
+    DB.mem.goods.size?hint('une denrée','la modifier ou la supprimer.'):null,
     h('input',{class:'search',type:'search',placeholder:'Rechercher une denrée','aria-label':'Rechercher',value:p.q||'',oninput:e=>{p.q=e.target.value;fill()}}),
     h('div',{class:'seg'},[['name','Nom'],['price','Prix'],['sup','Fournisseur']].map(([k,t])=>h('button',{class:s===k?'on':'',onclick:()=>{p.s=k;draw()}},t))),box];
 };
@@ -1032,7 +1273,7 @@ SCR.invs=()=>{
   const L=DB.all('inventories').sort((a,b)=>b.date-a.date);
   return [backBtn(),head('Inventaire'),h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{try{const r=await DB.many([['inventories',{date:Date.now(),person:'',items:[],done:false}]]);go('inv',{id:r[0].id})}catch(x){fail('Création impossible',x)}})},ic(I.plus,22,2.6),'Nouvel inventaire'),
     sec('Historique'),L.length?h('div',{class:'card'},L.map(v=>{const b=invBad(v).length;return swipeRow(h('button',{class:'row',style:'min-height:74px',onclick:()=>go('invView',{id:v.id})},h('span',{class:'gr'},h('b',{},invDate(v)),h('small',{},(v.person||'Sans responsable')+', '+pl(v.items.length,'denrée'))),h('span',{class:'val'},eur(invSum(v)),!v.done?h('small',{style:'color:var(--ye)'},'En cours'):b?h('small',{class:'err'},pl(b,'erreur')):null),chev()),[['Exporter','ex',()=>invPdf(v)],['Modifier','mo',()=>go('inv',{id:v.id})]])})):empty('Aucun inventaire pour l’instant.'),
-    L.length?h('p',{class:'note'},'Glisse un inventaire vers la gauche pour l’exporter ou le modifier.'):null];
+    L.length?hint('un inventaire','l’exporter ou le modifier.'):null];
 };
 /* lecture seule */
 SCR.invView=p=>{
@@ -1041,7 +1282,7 @@ SCR.invView=p=>{
   return [backBtn(),head('Inventaire',v.done?null:'En cours'),h('div',{class:'card'},kv('Date',invDate(v)),kv('Responsable',v.person||'Non indiqué')),
     sec('Denrées',v.items.length?String(v.items.length):null),v.items.length?h('div',{class:'card'},v.items.map(i=>h('div',{class:'row',style:'min-height:66px'},h('span',{class:'gr'},h('b',{},i.name),h('small',{},fr(i.qty,3)+' × '+fr(i.weight,3)+' '+i.unit)),h('span',{class:'val'+(i.err?' err':''),style:i.err?'font-size:14px':''},i.err||eur(i.total))))):empty('Aucune denrée.'),
     h('div',{class:'card pad',style:'border-color:'+(b.length?'var(--re)':'var(--line)')},h('div',{class:'between'},h('b',{},b.length?'Total incomplet':'Total'),h('b',{style:'font-size:28px;letter-spacing:-.8px'},eur(invSum(v)))),b.length?h('div',{class:'err',style:'font-size:14px;margin-top:4px'},pl(b.length,'denrée non comptée','denrées non comptées')+'.'):null),
-    h('button',{class:'btn alt',onclick:e=>busy(e.currentTarget,()=>invPdf(v))},'Exporter en PDF'),h('p',{class:'note',style:'text-align:center'},'Pour le modifier, glisse-le vers la gauche dans la liste.')];
+    h('button',{class:'btn alt',onclick:e=>busy(e.currentTarget,()=>invPdf(v))},'Exporter en PDF'),h('p',{class:'note',style:'text-align:center'},mouse()?'Pour le modifier, fais un clic droit dessus dans la liste.':'Pour le modifier, glisse-le vers la gauche dans la liste.')];
 };
 SCR.inv=p=>{
   const v=DB.get('inventories',p.id);if(!v)return [backBtn(),empty('Cet inventaire n’existe plus.')];
@@ -1181,7 +1422,7 @@ const CLEAN={
   inventories:d=>N(d.date)?{date:d.date,person:S(d.person),done:!!d.done,items:A(d.items).filter(i=>S(i.name)&&UN[i.unit]&&N(i.weight)&&N(i.qty)!=null).map(i=>({name:S(i.name),weight:i.weight,unit:i.unit,qty:i.qty,total:N(i.total),err:N(i.total)==null?S(i.err)||'Prix manquant':null}))}:null,
   orders:d=>N(d.date)?{date:d.date,supplier:S(d.supplier)||'Sans nom',done:!!d.done,items:A(d.items).filter(i=>S(i.name)&&UN[i.unit]&&i.qty>0).map(i=>({name:S(i.name),qty:i.qty,unit:i.unit,got:!!i.got}))}:null,
   logs:d=>LC[d.l]&&N(d.t)?{l:d.l,ti:S(d.ti),d:S(d.d,600),t:d.t,done:!!d.done,key:S(d.key)||null,go:d.go&&SCR[d.go.s]&&d.go.p&&typeof d.go.p==='object'?{s:S(d.go.s),p:d.go.p}:null}:null,
-  settings:d=>({hours:N(d.hours,35),rate:N(d.rate,0),sup:N(d.sup,25),pause:N(d.pause,0),backup:N(d.backup,0)})
+  settings:d=>({hours:N(d.hours,35),rate:N(d.rate,0),sup:N(d.sup,25),pause:N(d.pause,0),backup:N(d.backup,0),name:S(d.name,60)})
 };
 /* ancien format : textes en majuscules, unités en toutes lettres, pointages un par un */
 const low=(s,known)=>{s=S(s,20000).trim();if(s!==s.toUpperCase())return s;const g=known&&known.get(nk(s));return g||s.split('\n').map(l=>l.toLowerCase().replace(/\b[a-z]\d+\b/g,x=>x.toUpperCase()).replace(/(^|[.!?]\s+)(\S)/g,(m,a,b)=>a+b.toUpperCase())).join('\n')};
@@ -1229,17 +1470,18 @@ SCR.settings=p=>{
   const f=(k,t,u,max)=>{const i=h('input',{id:'c-'+k,class:'inl',type:'text',inputmode:'decimal',autocomplete:'off',placeholder:'0',value:c[k]?fr(c[k]):k==='rate'?'':'0',onchange:async()=>{const v=i.value.trim()?num(i.value):0;if(!(v>=0&&v<=max)){i.value=fr(cfg()[k]);return toast('Cette valeur n’est pas possible')}try{await setCfg({[k]:v});toast('Réglage enregistré')}catch(e){fail('Réglage non enregistré',e)}}});return h('label',{class:'row',for:'c-'+k},h('span',{style:'flex:none'},t),i,h('span',{class:'unit'},u))};
   if(p.old===undefined){p.old=null;oldData().then(o=>{if(o&&cur().p===p){p.old=o;draw()}})}
   return [backBtn(),head('Settings'),
-    h('div',{class:'card'},row('Utilisateur',acc().name,editName),row('Mot de passe','Modifier',editPw),row('Nouveau code de secours','',newRescue)),
+    h('div',{class:'card'},row(srvOn()?'Ton nom':'Utilisateur',acc().name,editName),srvOn()?h('div',{class:'row'},h('span',{class:'gr'},'E-mail'),h('span',{class:'dim',style:'overflow:hidden;text-overflow:ellipsis'},SRV.ses.email)):null,row('Mot de passe','Modifier',srvOn()?srvPw:editPw),srvOn()?null:row('Nouveau code de secours','',newRescue)),
+    h('div',{class:'lab'},'Serveur'),h('div',{class:'card'},srvOn()?[h('button',{class:'row',onclick:()=>SRV.st==='auth'?srvRelog():sync().then(o=>toast(o?'Tout est à jour':SRV.err||'Synchronisation impossible'))},h('span',{class:'gr'},SRV.st==='auth'?'Se reconnecter':'Synchroniser'),h('span',{class:'dim',id:'srv-st'},srvTxt()),chev()),row('Connecter un autre appareil','',srvCode),DB.accounts.some(a=>!a.adopted)?row('Envoyer les données de cet appareil','',()=>adopt(DB.accounts.find(a=>!a.adopted))):null]:row('Connecter mon serveur','Non connecté',()=>go('connect'))),
     h('div',{class:'lab'},'Pointeuse'),h('div',{class:'card'},f('hours','Heures par semaine','h',168),f('rate','Taux horaire brut','€ / h',1000),f('sup','Majoration sup','%',300),f('pause','Pause automatique','min',599)),
     h('p',{class:'note'},'Laisse la pause automatique à 0 si tu notes toi-même tes pauses, service par service.'),
     h('div',{class:'lab'},'Scan des bons'),h('div',{class:'card'},row('Scan automatique',c.key?'Clé …'+c.key.slice(-4):'Sans clé',()=>keySheet(draw))),
     h('p',{class:'note'},c.key?'Le scan automatique utilise ton crédit API. Le mode gratuit reste disponible dans Marchandises.':'Sans clé, le scan passe gratuitement par l’appli Claude. Ajoute une clé pour que tout se fasse en une photo.'),
     h('div',{class:'lab'},'Sauvegarde'),h('div',{class:'card'},h('div',{class:'row'},h('span',{class:'gr'},'Sur cet appareil'),h('b',{style:'font-size:15px;color:'+(DB.volatile?'var(--re2)':'var(--ye)')},DB.volatile?'Bloquée':'Automatique')),row('Exporter une copie',c.backup?ago(c.backup):'Jamais',exportBackup),row('Importer une copie','',importFile),p.old?row('Récupérer l’ancienne appli','',async()=>{try{await importData(p.old)}catch(e){fail('Import impossible',e)}}):null),
-    h('p',{class:'note'},'Si tu supprimes l’appli ou perds l’appareil, seules les copies exportées restent.'),
-    h('button',{class:'btn alt',style:'color:var(--re2)',onclick:async()=>{if(await ask('Se déconnecter ?','Tes données restent sur cet appareil.','Se déconnecter')){try{await DB.setSession(null)}catch(e){}DB.uid=null;DB.mem={};root('login')}}},'Se déconnecter'),
+    h('p',{class:'note'},srvOn()?'Tes données sont sur ton serveur et sur cet appareil. Une copie exportée te protège aussi en cas d’erreur ou de problème de serveur.':'Si tu supprimes l’appli ou perds l’appareil, seules les copies exportées restent.'),
+    h('button',{class:'btn alt',style:'color:var(--re2)',onclick:async()=>{if(srvOn())return srvOut();if(await ask('Se déconnecter ?','Tes données restent sur cet appareil.','Se déconnecter')){try{await DB.setSession(null)}catch(e){}DB.uid=null;DB.mem={};root('login')}}},'Se déconnecter'),
     h('p',{class:'note',style:'text-align:center'},'Gabotron '+VERSION)];
 };
-function editName(){const i=h('input',{type:'text',value:acc().name}),m=h('div',{class:'note err'});const c=sheet('Ton nom',field('Utilisateur',i),m,h('button',{class:'btn',onclick:async()=>{const n=i.value.trim();if(!n)return void(m.textContent='Indique un nom.');if(DB.accounts.some(a=>a.id!==DB.uid&&slug(a.name)===slug(n)))return void(m.textContent='Ce nom est déjà pris sur cet appareil.');try{await DB.saveAccount({...acc(),name:n});c();draw()}catch(e){m.textContent=e.message}}},'Enregistrer'))}
+function editName(){if(srvOn()){const i=h('input',{type:'text',value:acc().name}),m=h('div',{class:'note err'}),c=sheet('Ton nom',field('Nom affiché',i),m,h('button',{class:'btn',onclick:async()=>{const n=i.value.trim();if(!n)return void(m.textContent='Indique un nom.');try{await setCfg({name:n});c();draw()}catch(e){m.textContent=e.message}}},'Enregistrer'));return}const i=h('input',{type:'text',value:acc().name}),m=h('div',{class:'note err'});const c=sheet('Ton nom',field('Utilisateur',i),m,h('button',{class:'btn',onclick:async()=>{const n=i.value.trim();if(!n)return void(m.textContent='Indique un nom.');if(DB.accounts.some(a=>a.id!==DB.uid&&slug(a.name)===slug(n)))return void(m.textContent='Ce nom est déjà pris sur cet appareil.');try{await DB.saveAccount({...acc(),name:n});c();draw()}catch(e){m.textContent=e.message}}},'Enregistrer'))}
 function withPw(title,extra,label,fn){const o=pwIn('','current-password'),m=h('div',{class:'note err',role:'alert'});const c=sheet(title,field('Mot de passe actuel',o),extra,m,h('button',{class:'btn',onclick:e=>busy(e.currentTarget,async()=>{try{if(await hash(o.value,acc().salt)!==acc().hash)return void(m.textContent='Le mot de passe actuel est incorrect.');const r=await fn();if(typeof r==='string')m.textContent=r;else{c();r&&r()}}catch(x){m.textContent=x.message}})},label))}
 function editPw(){const a=pwIn('4 caractères minimum','new-password'),b=pwIn('Encore une fois','new-password');withPw('Changer le mot de passe',[field('Nouveau mot de passe',a),field('Confirme',b)],'Enregistrer',async()=>{if(a.value.length<4)return 'Le mot de passe doit faire au moins 4 caractères.';if(a.value!==b.value)return 'Les deux mots de passe sont différents.';await DB.saveAccount(await secret({...acc()},a.value));return ()=>toast('Mot de passe changé')})}
 function newRescue(){withPw('Nouveau code de secours',h('p',{class:'note'},'L’ancien code ne marchera plus.'),'Créer un nouveau code',async()=>{const k=newCode();await DB.saveAccount(await secret({...acc()},null,k));return ()=>showCode(k)})}
@@ -1248,10 +1490,13 @@ function newRescue(){withPw('Nouveau code de secours',h('p',{class:'note'},'L’
 (async()=>{
   const t0=performance.now(),wait=ms=>new Promise(r=>setTimeout(r,ms));
   toolsInit();await DB.open();
-  const a=DB.accounts.find(x=>x.id===DB.session);
-  try{if(a){await DB.login(a.id);await alerts()}}catch(e){DB.uid=null}
+  const a=DB.accounts.find(x=>x.id===DB.session),rec=recoveryLink();
+  try{if(SRV.ses){await DB.login(SRV.ses.uid);await alerts()}else if(a){await DB.login(a.id);await alerts()}}catch(e){DB.uid=null}
   await wait(Math.max(0,1100-(performance.now()-t0)));
-  root(DB.uid?'dash':'login');
+  root(DB.uid?'dash':'login');if(rec){if(rec.err)toast(rec.err,null,null,8000);else go('newpw',rec)}
+  if(srvOn())sync();
+  setInterval(()=>{if(!document.hidden&&srvOn())sync()},60000);setInterval(soft,3000);
+  window.addEventListener('online',()=>later(300));document.addEventListener('visibilitychange',()=>{if(srvOn())document.hidden?pending().length&&sync():later(100)});
   const s=$('splash'),t=s.querySelector('p');s.querySelector('i').style.opacity=0;t.classList.add('sw');await wait(200);t.textContent=DB.uid?'Bienvenue '+acc().name:'Bienvenue';t.classList.remove('sw');await wait(750);s.classList.add('off');setTimeout(()=>s.remove(),400);
   setTimeout(thumbs,1500);
   let day=dk(new Date());

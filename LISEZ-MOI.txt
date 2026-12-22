@@ -1,0 +1,50 @@
+GABOTRON 2.0 - GUIDE
+
+AVANT TOUT : dans l'appli actuelle, Settings > Exporter une copie. Garde ce fichier.
+
+A. METTRE L'APPLI À JOUR (GitHub)
+   1. Ouvre ton dépôt, Add file > Upload files.
+   2. Glisse tous les fichiers de ce dossier, puis Commit changes.
+   3. Attends quelques minutes, ferme l'appli et rouvre-la (deux fois si besoin).
+   4. En bas de Settings, tu dois lire "Gabotron 2.0".
+   L'appli marche comme avant tant que tu n'as pas connecté le serveur.
+
+B. CRÉER LE SERVEUR (supabase.com, une seule fois)
+   1. Crée un compte, puis un projet "gabotron". Choisis une région en Europe.
+      Garde le mot de passe de la base de côté : l'appli ne te le demandera jamais.
+   2. SQL Editor : ouvre supabase.sql avec un éditeur de texte, copie TOUT,
+      colle-le, puis Run.
+   3. Authentication > Users > Add user > Create new user :
+      ton e-mail, un mot de passe solide, et coche "Auto Confirm User".
+   4. Authentication > Sign In / Providers :
+      désactive "Allow new users to sign up".
+   5. Authentication > URL Configuration :
+      Site URL = l'adresse de Gabotron (https://ton-nom.github.io/gabotron/)
+      Redirect URLs = la même adresse suivie de **
+   6. Bouton Connect en haut (ou Settings > API Keys) : copie
+      l'adresse du projet et la clé qui commence par sb_publishable_
+      Ne copie jamais la clé sb_secret_.
+
+C. CONNECTER L'IPHONE (en premier, c'est lui qui a tes données)
+   Settings > Connecter mon serveur, remplis les 4 cases, puis "Envoyer".
+
+D. CONNECTER L'ORDINATEUR
+   1. Sur l'iPhone : Settings > Connecter un autre appareil > Copier le code.
+   2. Sur l'ordinateur, ouvre l'adresse de Gabotron > Sur mon serveur.
+      Colle le code, puis ton e-mail et ton mot de passe.
+   3. Pour l'installer comme une appli :
+      Chrome : icône d'installation dans la barre d'adresse
+      Edge : ... > Applications > Installer ce site en tant qu'application
+      Safari (Mac) : Fichier > Ajouter au Dock
+
+BON À SAVOIR
+   - Sans réseau, tout marche ; l'envoi se fait au retour de la connexion.
+   - Se déconnecter efface les données de l'appareil, pas du serveur.
+   - Après une semaine sans aucune activité, Supabase met le projet gratuit en
+     pause : relance-le depuis supabase.com.
+   - Le serveur gratuit n'a pas de sauvegarde : exporte une copie chaque mois.
+
+SCAN DES BONS
+   Gratuit : Marchandises > Scanner un bon, puis suis les 3 étapes.
+   Automatique (payant) : Settings > Scan automatique, avec une clé API Claude.
+   Cette clé reste sur chaque appareil, elle n'est jamais envoyée au serveur.
