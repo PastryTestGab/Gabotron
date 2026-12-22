@@ -28,7 +28,7 @@ h1,h2,h3,p{margin:0}
 h1{font-size:34px;line-height:1.1;letter-spacing:-.9px;overflow-wrap:anywhere}
 h2{font-size:20px;letter-spacing:-.3px}
 #app{position:relative;height:100%;max-width:640px;margin:0 auto;overflow:hidden}
-.scr{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:calc(var(--st) + 14px) 18px calc(var(--sb) + 28px);display:flex;flex-direction:column;gap:14px}
+.scr{position:absolute;inset:0;background:var(--bg);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:calc(var(--st) + 14px) 18px calc(var(--sb) + 28px);display:flex;flex-direction:column;gap:14px}
 .scr::-webkit-scrollbar{display:none}
 .scr>*{flex:none}
 .scr.in{animation:in .2s cubic-bezier(.2,.8,.3,1)}
@@ -94,7 +94,9 @@ button.row:active{background:#2B2724}
 #splash i::after{content:"";display:block;height:100%;border-radius:4px;background:#FF7A1A;transform-origin:left;animation:br 1s ease-out both}
 @keyframes lg{from{transform:scale(.82) rotate(-14deg);opacity:.2}}
 @keyframes br{from{transform:scaleX(.05)}}
-.glow{background:radial-gradient(circle 250px at 75px 225px,rgba(194,42,18,.5),rgba(194,42,18,.22) 50%,transparent),radial-gradient(circle 230px at calc(100% - 30px) 330px,rgba(255,122,26,.34),rgba(255,122,26,.14) 50%,transparent)}
+.glow{background:radial-gradient(circle 250px at 75px 225px,rgba(194,42,18,.5),rgba(194,42,18,.22) 50%,transparent),radial-gradient(circle 230px at calc(100% - 30px) 330px,rgba(255,122,26,.34),rgba(255,122,26,.14) 50%,transparent) var(--bg)}
+.un{pointer-events:none;will-change:transform,opacity}
+.ov1{pointer-events:none;box-shadow:-10px 0 30px rgba(0,0,0,.5)}
 .login{justify-content:flex-start;padding-top:calc(var(--st) + 64px)}
 .login>img{width:92px;height:92px;border-radius:24px;align-self:center}
 .login h1{text-align:center}
@@ -116,9 +118,9 @@ button.row:active{background:#2B2724}
 .done .gr{opacity:.6}
 #pill{position:absolute;left:50%;bottom:calc(var(--sb) + 22px);transform:translateX(-50%);z-index:10;touch-action:none;height:60px;padding:0 28px;border-radius:30px;border:1px solid rgba(255,255,255,.24);background:rgba(70,56,48,.62);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 14px 34px rgba(0,0,0,.5);font-weight:600;display:none;align-items:center;gap:10px}
 #pill.on{display:flex}
-#veil{position:absolute;inset:0;z-index:20;background:rgba(10,8,7,.55);opacity:0;pointer-events:none;transition:opacity .25s}
+#veil{will-change:opacity;position:absolute;inset:0;z-index:20;background:rgba(10,8,7,.55);opacity:0;pointer-events:none;transition:opacity .25s}
 #veil.on{pointer-events:auto}
-#tools{position:absolute;left:8px;right:8px;bottom:8px;height:calc(100% - var(--st) - 60px);z-index:21;border-radius:40px;border:1px solid rgba(255,255,255,.2);background:rgba(48,38,33,.78);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.26);transform:translateY(110%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.9,.25,1),visibility 0s .32s;overflow:hidden}
+#tools{position:absolute;left:8px;right:8px;bottom:8px;height:calc(100% - var(--st) - 60px);z-index:21;border-radius:40px;border:1px solid rgba(255,255,255,.2);background:linear-gradient(180deg,#3A2D26,#2A211C);will-change:transform;box-shadow:inset 0 1px 0 rgba(255,255,255,.26);transform:translate3d(0,110%,0);visibility:hidden;transition:transform .32s cubic-bezier(.2,.9,.25,1),visibility 0s .32s;overflow:hidden}
 #tools.on{visibility:visible;transition:transform .32s cubic-bezier(.2,.9,.25,1)}
 #tools.drag{transition:none;visibility:visible}
 #tools .grab{width:100%;height:44px;touch-action:none;display:flex;align-items:center;justify-content:center}
@@ -183,7 +185,7 @@ button.row:active{background:#2B2724}
 <script>
 "use strict";
 /* ===================== OUTILS DE BASE ===================== */
-const VERSION='1.3';
+const VERSION='1.4';
 const $=i=>document.getElementById(i);
 function h(tag,a,...kids){
   const e=document.createElement(tag);
@@ -234,7 +236,7 @@ const ago=t=>{const d=new Date(t),n=new Date(),q=Math.round((pd(dk(n))-pd(dk(d))
 /* ===================== STOCKAGE (IndexedDB) ===================== */
 const COLLS=['recipes','goods','shifts','inventories','orders','logs','settings'];
 const DB={
-  idb:null,uid:null,mem:{},accounts:[],session:null,volatile:false,
+  idb:null,uid:null,mem:{},accounts:[],session:null,volatile:false,rev:0,
   async open(){
     try{
       this.idb=await new Promise((ok,ko)=>{const r=indexedDB.open('gabotron',1);
@@ -258,7 +260,7 @@ const DB={
   async saveAccount(a){await this.tx(s=>s.put({k:'_/accounts/'+a.id,u:'_',c:'accounts',d:a}));const i=this.accounts.findIndex(x=>x.id===a.id);i<0?this.accounts.push(a):this.accounts[i]=a},
   async setSession(uid){await this.tx(s=>s.put({k:'_/session',u:'_',c:'session',d:{uid}}));this.session=uid},
   async login(uid){
-    this.uid=uid;this.mem={};COLLS.forEach(c=>this.mem[c]=new Map());
+    this.rev++;this.uid=uid;this.mem={};COLLS.forEach(c=>this.mem[c]=new Map());
     if(this.idb)for(const x of await this.byUser(uid))if(this.mem[x.c])this.mem[x.c].set(x.d.id,x.d);
   },
   all(c){return [...(this.mem[c]||new Map()).values()]},
@@ -267,9 +269,9 @@ const DB={
   async many(list){
     const u=this.uid;list=list.map(([c,d])=>[c,{...d,id:d.id||rid()}]);
     await this.tx(s=>list.forEach(([c,d])=>s.put({k:u+'/'+c+'/'+d.id,u,c,d})));
-    list.forEach(([c,d])=>this.mem[c].set(d.id,d));return list.map(x=>x[1]);
+    this.rev++;list.forEach(([c,d])=>this.mem[c].set(d.id,d));return list.map(x=>x[1]);
   },
-  async del(c,id){const u=this.uid;await this.tx(s=>s.delete(u+'/'+c+'/'+id));this.mem[c].delete(id)}
+  async del(c,id){const u=this.uid;await this.tx(s=>s.delete(u+'/'+c+'/'+id));this.rev++;this.mem[c].delete(id)}
 };
 const DEF={id:'main',hours:35,rate:0,sup:25,pause:0,key:'',backup:0};
 const cfg=()=>({...DEF,...(DB.get('settings','main')||{})});
@@ -313,16 +315,21 @@ const SCR={};let stack=[{s:'login',p:{}}];
 /* appli installée sur iPhone : l'appli gère elle-même le retour, sans attendre l'animation du téléphone */
 let hist=navigator.standalone!==true;
 const cur=()=>stack[stack.length-1];
+let view=null; // page affichée
+function make(c){const v=SCR[c.s](c.p),n=h('main',{class:'scr '+(v.cls||'')},v.kids||v);n._r=DB.rev;return n}
+/* page précédente : on reprend celle déjà prête si aucune donnée n'a changé */
+const prev=c=>c.node&&c.node._r===DB.rev&&c.s!=='dash'?c.node:make(c);
 function draw(dir){
-  const c=cur(),old=document.querySelector('#app>.scr'),top=!dir&&old?old.scrollTop:(dir==='bk'?c.y||0:0);
-  const v=SCR[c.s](c.p),n=h('main',{class:'scr '+(v.cls||'')+(dir?' '+dir:'')},v.kids||v);
-  if(old)old.replaceWith(n);else $('app').prepend(n);
-  n.scrollTop=top;
+  const c=cur(),old=view,top=!dir&&old?old.scrollTop:(dir==='bk'?c.y||0:0),n=dir==='bk'?prev(c):make(c);
+  c.node=null;n.classList.remove('in','bk');n.style.cssText='';if(dir)n.classList.add(dir);
+  if(old&&old.isConnected)old.replaceWith(n);else $('app').prepend(n);
+  document.querySelectorAll('#app>.scr').forEach(x=>x!==n&&x.remove());
+  view=n;n.scrollTop=top;
   $('pill').classList.toggle('on',c.s==='dash');
 }
 const refresh=()=>{if(!cur().p.form)draw()};
 function go(s,p={}){
-  noToast();const o=document.querySelector('#app>.scr');cur().y=o?o.scrollTop:0;
+  noToast();const o=view,q=cur();q.y=o?o.scrollTop:0;q.node=o;
   stack.push({s,p});if(hist)try{history.pushState({i:stack.length-1},'')}catch(e){hist=false}
   draw('in');
 }
@@ -390,28 +397,42 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(sheets.length)sh
 if(window.visualViewport){const f=()=>{const v=visualViewport,k=Math.max(0,innerHeight-v.height-v.offsetTop);document.documentElement.style.setProperty('--kb',(k>80?k:0)+'px')};visualViewport.addEventListener('resize',f);visualViewport.addEventListener('scroll',f)}
 /* glisser vers la droite pour revenir en arrière, comme sur iOS */
 (()=>{
-  let on=false,mode='',x0=0,y0=0,dx=0,t0=0,el=null,last=0;
+  let on=false,mode='',x0=0,y0=0,dx=0,t0=0,el=null,un=null,W=1,last=0,anim=false;
   const free=t=>!(t.closest&&(t.closest('.chips,#tools,#pill')||(t===document.activeElement&&t.closest('input,textarea'))));
+  const T=(n,v)=>{n.style.transform='translate3d('+v+'px,0,0)'};
   document.addEventListener('touchstart',e=>{
+    if(anim){on=false;return}
     last=0;const t=e.touches[0];on=e.touches.length===1&&tPos==null&&free(e.target)&&(sheets.length>0||stack.length>1);mode='';dx=0;if(!on)return;
     if(t.clientX<16&&e.cancelable)e.preventDefault(); // évite le double retour avec le geste du téléphone
-    x0=t.clientX;y0=t.clientY;t0=e.timeStamp;el=sheets.length?null:document.querySelector('#app>.scr');
+    x0=t.clientX;y0=t.clientY;t0=e.timeStamp;el=sheets.length?null:view;un=null;
+    if(el)el.style.willChange='transform'; // prépare la page avant que le doigt bouge
   },{passive:false});
+  const start=()=>{ // place la page précédente dessous
+    const q=stack[stack.length-2];W=el.offsetWidth;un=prev(q);un.classList.remove('in','bk');un.classList.add('un');el.classList.remove('in','bk');el.classList.add('ov1');
+    T(un,-W*.25);un.style.opacity=.6;$('app').insertBefore(un,el);un.scrollTop=q.y||0;
+  };
   document.addEventListener('touchmove',e=>{
     if(!on)return;const a=e.touches[0].clientX-x0,b=e.touches[0].clientY-y0;
-    if(!mode){if(Math.hypot(a,b)<12)return;mode=a>Math.abs(b)*1.3?'h':'v'}
+    if(!mode){if(Math.hypot(a,b)<10)return;mode=a>Math.abs(b)*1.3?'h':'v';if(mode==='h'){x0=e.touches[0].clientX;if(el)start()}else if(el)el.style.willChange=''}
     if(mode!=='h'){on=false;return}
     if(e.cancelable)e.preventDefault();
-    dx=Math.max(0,a);if(el){el.style.transition='none';el.style.transform='translateX('+dx+'px)'}
+    dx=Math.max(0,e.touches[0].clientX-x0);if(el){T(el,dx);T(un,(dx/W-1)*W*.25);un.style.opacity=.6+.4*Math.min(1,dx/W)}
   },{passive:false});
   const end=(e,cancel)=>{
-    if(!on)return;on=false;if(mode!=='h')return;last=e.timeStamp;
-    const ok=!cancel&&(dx>100||(dx>45&&dx/Math.max(1,e.timeStamp-t0)>.5)),n=el;
-    if(!n){if(ok&&sheets.length)sheets[sheets.length-1].ask();return}
-    const p=cur().p,dirty=p.dirty&&p.dirty();
-    n.style.transition='transform .18s ease-out';
-    if(!ok||dirty){n.style.transform='';setTimeout(()=>{n.style.transition=''},200);if(ok)back();return}
-    n.style.transform='translateX(100%)';setTimeout(()=>back(),150);
+    if(!on)return;on=false;if(mode!=='h'){if(el)el.style.willChange='';return}last=e.timeStamp;
+    const v=dx/Math.max(1,e.timeStamp-t0),ok=!cancel&&(dx>W*.3||(dx>35&&v>.45)),n=el,u=un;
+    if(!n){if(!cancel&&(dx>90||(dx>35&&v>.45))&&sheets.length)sheets[sheets.length-1].ask();return}
+    if(document.activeElement)document.activeElement.blur();
+    const p=cur().p,dirty=!!(p.dirty&&p.dirty()),leave=ok&&!dirty,ms=leave?Math.max(140,Math.min(260,(W-dx)/Math.max(1.2,v*1.5))):200;
+    anim=true;const tr=k=>k+' '+Math.round(ms)+'ms cubic-bezier(.22,.8,.3,1)';n.style.transition=tr('transform');u.style.transition=tr('transform')+','+tr('opacity');u.style.opacity=leave?1:.6;T(n,leave?W:0);T(u,leave?0:-W*.25);
+    setTimeout(()=>{
+      anim=false;if(view!==n){u!==view&&u.remove();return}
+      if(leave){
+        stack.length--;cur().node=null;n.remove();u.classList.remove('un');u.style.cssText='';view=u;$('pill').classList.toggle('on',cur().s==='dash');
+        if(u._r!==DB.rev)draw();if(hist)history.back();
+      }else{u.remove();u.classList.remove('un');u.style.cssText='';stack[stack.length-2].node=u;n.classList.remove('ov1');n.style.cssText=''}
+    },ms+20);
+    if(ok&&dirty)back();
   };
   document.addEventListener('touchend',e=>end(e,false));document.addEventListener('touchcancel',e=>end(e,true));
   document.addEventListener('click',e=>{if(e.isTrusted&&last&&e.timeStamp-last<350){e.stopPropagation();e.preventDefault()}},true);
@@ -433,7 +454,7 @@ let tPos=null;
 const tH=()=>$('tools').offsetHeight,tHalf=()=>Math.max(0,tH()-336);
 function toolsTo(y){ // null = fermé
   const t=$('tools');t.classList.remove('drag');tPos=y;
-  t.classList.toggle('on',y!=null);t.style.transform=y==null?'':'translateY('+y+'px)';
+  t.classList.toggle('on',y!=null);t.style.transform=y==null?'':'translate3d(0,'+y+'px,0)';
   $('veil').classList.toggle('on',y!=null);$('veil').style.opacity=y==null?'':'1';
 }
 function toolsFill(){
@@ -447,7 +468,7 @@ function toolsInit(){
     el.addEventListener('pointerdown',e=>{on=true;mv=false;v=0;y0=ly=e.clientY;lt=e.timeStamp;toolsFill();b=start();el.setPointerCapture(e.pointerId)});
     el.addEventListener('pointermove',e=>{if(!on)return;const dy=e.clientY-y0;if(!mv&&Math.abs(dy)<7)return;mv=true;
       if(e.timeStamp>lt)v=(e.clientY-ly)/(e.timeStamp-lt);ly=e.clientY;lt=e.timeStamp;
-      const y=Math.max(0,Math.min(tH()+20,b+dy)),t=$('tools');t.classList.add('drag','on');t.style.transform='translateY('+y+'px)';tPos=y;
+      const y=Math.max(0,Math.min(tH()+20,b+dy)),t=$('tools');t.classList.add('drag','on');t.style.transform='translate3d(0,'+y+'px,0)';tPos=y;
       $('veil').classList.add('on');$('veil').style.opacity=Math.max(0,Math.min(1,(tH()-y)/300))});
     const end=()=>{if(!on)return;on=false;if(!mv)return;const y=tPos+v*160,H=tHalf(),P=[0,H,tH()+20];
       const n=P.reduce((a,q)=>Math.abs(q-y)<Math.abs(a-y)?q:a);toolsTo(n>H?null:n)};
