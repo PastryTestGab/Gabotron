@@ -1,4 +1,4 @@
-GABOTRON 2.0 - GUIDE
+GABOTRON 2.1 - GUIDE
 
 AVANT TOUT : dans l'appli actuelle, Settings > Exporter une copie. Garde ce fichier.
 
@@ -6,7 +6,7 @@ A. METTRE L'APPLI À JOUR (GitHub)
    1. Ouvre ton dépôt, Add file > Upload files.
    2. Glisse tous les fichiers de ce dossier, puis Commit changes.
    3. Attends quelques minutes, ferme l'appli et rouvre-la (deux fois si besoin).
-   4. En bas de Settings, tu dois lire "Gabotron 2.0".
+   4. En bas de Settings, tu dois lire "Gabotron 2.1".
    L'appli marche comme avant tant que tu n'as pas connecté le serveur.
 
 B. CRÉER LE SERVEUR (supabase.com, une seule fois)
